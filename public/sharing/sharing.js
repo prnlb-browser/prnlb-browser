@@ -8,11 +8,16 @@ const sortBy = document.getElementById("sort-by");
 const sortDir = document.getElementById("sort-dir");
 const player = document.getElementById("player");
 const video = player.querySelector("video");
+const packBrowser = document.getElementById("pack-browser");
+const packSearch = document.getElementById("pack-search");
+let activePack = null;
+let packFiles = [];
+let loadVersion = 0;
 let searchTimer;
 
-function render(items) {
+function render(items, pack = null) {
   library.replaceChildren();
-  status.textContent = `${items.length} file(s)`;
+  status.textContent = `${items.length} ${pack ? "file(s)" : "item(s)"}`;
   if (!items.length) {
     const empty = document.createElement("p");
     empty.textContent = "No files match these filters.";
@@ -23,7 +28,7 @@ function render(items) {
     const card = document.createElement("article");
     if (item.hasImage) {
       const image = document.createElement("img");
-      image.src = `${sharingBase}items/${item.id}/image`;
+      image.src = `${sharingBase}${pack ? `items/${pack.id}/files/${item.id}` : `items/${item.id}`}/image`;
       image.alt = "";
       image.loading = "lazy";
       card.append(image);
@@ -31,24 +36,64 @@ function render(items) {
     const title = document.createElement("h2");
     title.textContent = item.title || item.fileName;
     const detail = document.createElement("p");
-    detail.textContent = [item.starring, item.duration, ...(item.tags || []).map(tag => tag.name)].filter(Boolean).join(" · ");
+    detail.textContent = [item.kind === "pack" ? "Pack" : null, item.starring, item.duration, item.size, ...(item.tags || []).map(tag => tag.name)].filter(Boolean).join(" · ");
+    if (item.kind === "pack") {
+      const browse = document.createElement("button");
+      browse.textContent = "Browse files";
+      browse.addEventListener("click", () => openPack(item));
+      card.append(title, detail, browse);
+      library.append(card);
+      continue;
+    }
+    const fileUrl = `${sharingBase}${pack ? `items/${pack.id}/files/${item.id}` : `items/${item.id}`}/file`;
     const play = document.createElement("button");
     play.textContent = "Play";
     play.addEventListener("click", () => {
       document.getElementById("playing").textContent = item.title || item.fileName;
-      video.src = `${sharingBase}items/${item.id}/file`;
+      video.src = fileUrl;
       player.showModal();
       video.play().catch(() => {});
     });
     const download = document.createElement("a");
-    download.href = `${sharingBase}items/${item.id}/file?download=1`;
+    download.href = `${fileUrl}?download=1`;
     download.textContent = "Download";
     card.append(title, detail, play, download);
     library.append(card);
   }
 }
 
+function renderPack() {
+  const needle = packSearch.value.trim().toLowerCase();
+  render(packFiles.filter(item => [item.fileName, ...(item.tags || []).map(tag => tag.name)]
+    .some(value => value.toLowerCase().includes(needle))), activePack);
+}
+
+async function openPack(pack) {
+  clearTimeout(searchTimer);
+  const version = ++loadVersion;
+  activePack = pack;
+  packFiles = [];
+  packSearch.value = "";
+  packBrowser.hidden = false;
+  document.querySelector(".filters").hidden = true;
+  document.getElementById("pack-title").textContent = pack.title || pack.fileName;
+  library.replaceChildren();
+  status.textContent = "Loading pack…";
+  try {
+    const response = await fetch(`${sharingBase}items/${pack.id}/files`);
+    if (response.status === 401) { window.location.replace("/login"); return; }
+    if (!response.ok) throw new Error("Could not load pack files.");
+    const data = await response.json();
+    if (version !== loadVersion) return;
+    packFiles = data.files;
+    renderPack();
+  } catch (error) {
+    if (version === loadVersion) status.textContent = error.message;
+  }
+}
+
 async function loadItems() {
+  const version = ++loadVersion;
   const params = new URLSearchParams();
   const query = search.value.trim();
   if (query) params.set("q", query);
@@ -62,9 +107,10 @@ async function loadItems() {
     const response = await fetch(`${sharingBase}library?${params}`);
     if (response.status === 401) { window.location.replace("/login"); return; }
     if (!response.ok) throw new Error("Could not load the library.");
-    render(await response.json());
+    const items = await response.json();
+    if (version === loadVersion) render(items);
   } catch (error) {
-    status.textContent = error.message;
+    if (version === loadVersion) status.textContent = error.message;
   }
 }
 
@@ -86,6 +132,14 @@ async function loadFilters() {
     tagFilter.append(option);
   }
 }
+
+packSearch.addEventListener("input", renderPack);
+document.getElementById("back-library").addEventListener("click", () => {
+  activePack = null;
+  packBrowser.hidden = true;
+  document.querySelector(".filters").hidden = false;
+  loadItems();
+});
 
 search.addEventListener("input", () => {
   clearTimeout(searchTimer);

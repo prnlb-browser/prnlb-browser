@@ -56,10 +56,15 @@ export function sampleItems<T>(items: T[], every: number, offset: number, limit:
   }).slice(0, limit);
 }
 
+function downloadedMcpItem(item: DownloadedItem): DownloadedItem & { type: "file" | "pack" } {
+  const kind = item.kind ?? "file";
+  return { ...item, kind, type: kind };
+}
+
 function getItem(app: AppContext, item: ItemRef): TopicData | DownloadedItem | undefined {
   if (item.type === "result") return app.getTopicStore().getByUrl(item.topicUrl);
   const found = app.getDownloadedStore().getById(item.id);
-  return found ? enrichItemsWithFileStats([found])[0] : undefined;
+  return found ? downloadedMcpItem(enrichItemsWithFileStats([found])[0]!) : undefined;
 }
 
 function requireItem(app: AppContext, item: ItemRef): TopicData | DownloadedItem {
@@ -167,7 +172,7 @@ function registerTools(server: McpServer, app: AppContext, searches: Map<string,
   });
 
   server.registerTool("get_downloaded_items", {
-    description: "List downloaded files with optional text, tag, sorting, and pagination filters.",
+    description: "List downloaded files and packs with optional text, tag, sorting, and pagination filters. Each item includes type and kind (file or pack).",
     inputSchema: {
       query: z.string().optional(), tags: z.array(z.string()).default([]),
       sortBy: z.enum(["fileName", "fileSizeBytes", "starring", "fileBirthtimeMs", "aiRating"]).default("fileBirthtimeMs"),
@@ -181,11 +186,11 @@ function registerTools(server: McpServer, app: AppContext, searches: Map<string,
     }
     const required = tags.map((tag) => tag.toLowerCase());
     if (required.length) items = items.filter((item) => required.every((tag) => (item.tags ?? []).some((candidate) => candidate.name.toLowerCase() === tag)));
-    return textResult(page(sortDownloaded(items, sortBy, sortDir), offset, limit));
+    return textResult(page(sortDownloaded(items, sortBy, sortDir).map(downloadedMcpItem), offset, limit));
   });
 
   server.registerTool("get_item_details", {
-    description: "Get one saved result topic or downloaded file.", inputSchema: { item: itemRefSchema },
+    description: "Get one saved result topic or downloaded item. Downloaded items include type and kind (file or pack).", inputSchema: { item: itemRefSchema },
   }, async ({ item }) => textResult(requireItem(app, item)));
 
   server.registerTool("edit_item_details", {

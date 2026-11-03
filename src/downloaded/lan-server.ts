@@ -6,7 +6,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import type { AppContext } from "../core/server/context.js";
 import type { Actress, DownloadedItem } from "../core/types.js";
 import { json, readBody, serveStatic } from "../core/server/http.js";
-import { enrichItemsWithFileStats } from "./scanner.js";
+import { isInsidePack, enrichItemsWithFileStats } from "./scanner.js";
 import { getKnownTags } from "../core/known-tags.js";
 
 const SESSION_COOKIE = "downloaded_session";
@@ -271,7 +271,7 @@ export class DownloadedSharing {
       const items = enrichItemsWithFileStats(this.app.getDownloadedStore().getAll());
       const actresses = typeof this.app.getActressStore === "function" ? this.app.getActressStore().getAll() : [];
       const filtered = filterAndSortLibrary(items, url, actresses);
-      json(res, filtered.map((item) => ({ id: item.id, fileName: item.fileName, title: item.title, starring: item.starring,
+      json(res, filtered.map((item) => ({ id: item.id, kind: item.kind ?? "file", fileName: item.fileName, title: item.title, starring: item.starring,
         tags: item.tags, duration: item.duration, hasImage: !!item.cachedImage }))); return;
     }
     if (url.pathname === "/filters") {
@@ -281,18 +281,43 @@ export class DownloadedSharing {
       });
       return;
     }
+    const packMatch = /^\/items\/(\d+)\/files(?:\/(\d+)\/(file|image))?$/.exec(url.pathname);
+    if (packMatch) {
+      const store = this.app.getDownloadedStore();
+      const pack = store.getById(Number(packMatch[1]));
+      if (!pack || pack.kind !== "pack") { json(res, { error: "Pack not found" }, 404); return; }
+      if (!packMatch[2]) {
+        const files = store.getPackFiles(pack.id).filter((file) => !file.hidden);
+        json(res, { files: files.map((file) => ({ id: file.id, fileName: file.name,
+          duration: file.duration, size: file.size, tags: file.tags, hasImage: !!file.cachedImage })) });
+        return;
+      }
+      const file = store.getPackFile(Number(packMatch[2]));
+      if (!file || file.packId !== pack.id || file.hidden) { json(res, { error: "File not found" }, 404); return; }
+      const [root, real] = await Promise.all([fs.promises.realpath(pack.filePath), fs.promises.realpath(file.filePath)]).catch(() => ["", ""]);
+      if (!root || !isInsidePack(real, root)) { json(res, { error: "File not found" }, 404); return; }
+      if (packMatch[3] === "file") { await streamFile(req, res, real, url.searchParams.has("download")); return; }
+      if (file.cachedImage) { await this.streamImage(req, res, pack, file.cachedImage); return; }
+      json(res, { error: "Not found" }, 404); return;
+    }
     const match = /^\/items\/(\d+)\/(file|image)$/.exec(url.pathname);
     if (match) {
       const item = this.app.getDownloadedStore().getById(Number(match[1]));
       if (!item) { json(res, { error: "Item not found" }, 404); return; }
+      if (match[2] === "file" && item.kind === "pack") { json(res, { error: "Browse the pack files" }, 404); return; }
       if (match[2] === "file") { await streamFile(req, res, item.filePath, url.searchParams.has("download")); return; }
-      if (item.cachedImage && path.basename(item.cachedImage) === item.cachedImage) {
-        const directory = path.join(path.dirname(item.filePath), ".images");
-        const image = path.join(directory, item.cachedImage);
-        const [root, real] = await Promise.all([fs.promises.realpath(directory), fs.promises.realpath(image)]).catch(() => ["", ""]);
-        if (root && real.startsWith(root + path.sep)) { await streamFile(req, res, real, false); return; }
-      }
+      if (item.cachedImage) { await this.streamImage(req, res, item, item.cachedImage); return; }
     }
     json(res, { error: "Not found" }, 404);
   }
+
+  private async streamImage(req: http.IncomingMessage, res: http.ServerResponse, item: DownloadedItem, filename: string): Promise<void> {
+    if (path.basename(filename) === filename) {
+      const directory = path.join(path.dirname(item.filePath), ".images");
+      const [root, real] = await Promise.all([fs.promises.realpath(directory), fs.promises.realpath(path.join(directory, filename))]).catch(() => ["", ""]);
+      if (root && isInsidePack(real, root)) { await streamFile(req, res, real, false); return; }
+    }
+    json(res, { error: "Not found" }, 404);
+  }
+
 }

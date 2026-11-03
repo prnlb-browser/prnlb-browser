@@ -13,27 +13,54 @@ import { downloadAndCacheImage } from "../core/images/downloader.js";
 import { findVideoFiles, formatFileSize, prepareImagesDirectory } from "./scanner.js";
 
 const run = promisify(execFile);
-export interface PackTopicFile { name: string; image: string | null; duration: string | null }
-export type PackToken = { text: string } | { image: string };
+const PACK_PREVIEW_VERSION = "screenshot-source-cache-v5";
+export interface PackTopicFile { name: string; image: string | null; duration: string | null; nameKind?: "filename" | "title" }
+export type PackToken = { text: string } | { heading: string } | { image: string } | { scope: "start" | "end" };
 
 // Keep each screenshot within the filename section it belongs to, including spoilers.
 export function parsePackTokens(tokens: PackToken[]): PackTopicFile[] {
   const files: PackTopicFile[] = [];
   let current: PackTopicFile | undefined;
+  let pending: PackTopicFile[] = [];
+  let inheritedAmbiguity = false;
+  const scopes: { current: PackTopicFile | undefined; pending: PackTopicFile[]; inheritedAmbiguity: boolean }[] = [];
+  const pendingAmbiguous = () => new Set(pending.map((file) => normalizePackName(file.name))).size > 1;
+  const addFile = (file: PackTopicFile) => {
+    if (current?.image) pending = [];
+    if (!pending.length) inheritedAmbiguity = false;
+    pending.push(file); current = file; files.push(file);
+  };
   for (const token of tokens) {
-    if ("image" in token) {
-      if (current && !current.image) current.image = token.image;
+    if ("scope" in token) {
+      if (token.scope === "start") {
+        scopes.push({ current, pending, inheritedAmbiguity });
+        inheritedAmbiguity = inheritedAmbiguity || pendingAmbiguous();
+        pending = [];
+      } else {
+        const parent = scopes.pop();
+        current = parent?.current; pending = parent?.pending || []; inheritedAmbiguity = parent?.inheritedAmbiguity || false;
+      }
       continue;
     }
-    const names = [...token.text.matchAll(/([^\n<>]*?\.(?:mp4|avi|mkv|mov|wmv|flv|webm|m4v|ts|mpg|mpeg|rmvb|rm))(?=\s|$|[;,])/gi)];
+    if ("image" in token) {
+      if (current && !current.image && !inheritedAmbiguity && !pendingAmbiguous()) {
+        current.image = token.image; pending = [];
+      }
+      continue;
+    }
+    const text = "heading" in token ? token.heading : token.text;
+    const names = [...text.matchAll(/([^\n<>]*?\.(?:mp4|avi|mkv|mov|wmv|flv|webm|m4v|ts|mpg|mpeg|rmvb|rm))(?=\s|$|[;,])/gi)];
     for (const match of names) {
       const name = match[1]!.replace(/^.*(?:Имя файла|Название файла|File name|Filename)\s*:\s*/i, "").trim();
-      current = { name, image: null, duration: null };
-      files.push(current);
+      addFile({ name, image: null, duration: null, nameKind: "filename" });
     }
-    const duration = token.text.match(/(?:Продолжительность|Duration|Length|•)\s*:?\s*(\d{1,3}:\d{2}(?::\d{2})?)/i);
+    if (!names.length && "heading" in token && text.trim()
+      && !/^(?:screenshots?|скриншоты|scenes?|сцены|информация|описание|media\s*info|mediainfo)$/i.test(text.trim())) {
+      addFile({ name: text.trim(), image: null, duration: null, nameKind: "title" });
+    }
+    const duration = text.match(/(?:Продолжительность|Duration|Length|•)\s*:?\s*(\d{1,3}:\d{2}(?::\d{2})?)/i);
     if (current && duration) current.duration = duration[1]!;
-    const minutes = token.text.match(/(\d+)\s*min\s*(?:(\d+)\s*s)?/i);
+    const minutes = text.match(/(\d+)\s*min\s*(?:(\d+)\s*s)?/i);
     if (current && !current.duration && minutes) {
       const total = Number(minutes[1]) * 60 + Number(minutes[2] || 0);
       current.duration = `${String(Math.floor(total / 3600)).padStart(2, "0")}:${String(Math.floor(total / 60) % 60).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
@@ -42,45 +69,81 @@ export function parsePackTokens(tokens: PackToken[]): PackTopicFile[] {
   return files;
 }
 
+// Preserve punctuation, whitespace and extensions: IMG_1 and IMG1 are different files.
 function normalizePackName(name: string): string {
-  return path.basename(name.replace(/\\/g, "/")).replace(/\.(mp4|avi|mkv|mov|wmv|flv|webm|m4v|ts|mpg|mpeg|rmvb|rm)$/i, "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  return name.replace(/\\/g, "/").normalize("NFC").toLowerCase();
 }
 
-export function matchPackFile(name: string, files: PackTopicFile[]): PackTopicFile | undefined {
+function selectUnambiguousPackMatch(files: PackTopicFile[]): PackTopicFile | undefined {
+  const images = new Set(files.flatMap((file) => file.image ? [file.image] : []));
+  if (images.size > 1) return undefined;
+  return files.find((file) => file.image) ?? files[0];
+}
+
+export function matchPackFile(name: string, files: PackTopicFile[], localNames: readonly string[] = [name]): PackTopicFile | undefined {
   const key = normalizePackName(name);
-  return files.find((file) => file.image && normalizePackName(file.name) === key)
-    ?? files.find((file) => normalizePackName(file.name) === key);
+  const basename = path.posix.basename(key);
+  const localBasenames = localNames.filter((local) => path.posix.basename(normalizePackName(local)) === basename);
+  if (localNames.filter((local) => normalizePackName(local) === key).length > 1
+    || !key.includes("/") && localBasenames.length !== 1) return undefined;
+  const exact = files.filter((file) => file.nameKind !== "title" && normalizePackName(file.name) === key);
+  if (exact.length) return selectUnambiguousPackMatch(exact);
+
+  // A bare filename cannot distinguish identical filenames in different subfolders.
+  if (localBasenames.length !== 1) return undefined;
+  const byBasename = files.filter((file) => file.nameKind !== "title" && path.posix.basename(normalizePackName(file.name)) === basename);
+  if (byBasename.length) return selectUnambiguousPackMatch(byBasename);
+
+  // Some topics omit the extension in a scene heading. Match its entire stem only,
+  // and only when that stem identifies one local file (e.g. not both .mp4 and .mkv).
+  const stem = path.posix.parse(basename).name;
+  if (localNames.filter((local) => path.posix.parse(path.posix.basename(normalizePackName(local))).name === stem).length !== 1) return undefined;
+  return selectUnambiguousPackMatch(files.filter((file) => file.nameKind === "title" && normalizePackName(file.name) === stem));
+}
+
+export interface PackTopicSection { title: string; imageUrls: string[]; details: string }
+
+export function parsePackTopicSections(sections: PackTopicSection[]): PackTopicFile[] {
+  return sections.flatMap((section) => {
+    // The spoiler title owns the filename. Body text must never rename the section.
+    const duration = section.details.match(/(?:Продолжительность|Duration|Length)\s*:?\s*\d{1,3}:\d{2}(?::\d{2})?/i)
+      ?? section.details.match(/\d+\s*min\s*(?:\d+\s*s)?/i);
+    return parsePackTokens([{ heading: section.title }, { text: duration?.[0] || "" },
+      ...section.imageUrls.map((image) => ({ image }))]);
+  });
 }
 
 export async function extractPackTopicFiles(page: Page): Promise<PackTopicFile[]> {
-  const tokens = await page.locator(".post-user-message").first().evaluate((root) => {
-    const result: ({ text: string } | { image: string })[] = [];
-    const visit = (node: Node): void => {
-      if (node.nodeType === Node.TEXT_NODE) {
-        if (node.textContent?.trim()) result.push({ text: node.textContent });
-        return;
+  const sections = await page.locator(".post-user-message").first().evaluate((root) => {
+    const screenshots = Array.from(root.querySelectorAll(".sp-wrap")).filter((section) =>
+      /^(?:скриншоты|screenshots?)$/i.test(section.querySelector(":scope > .sp-head")?.textContent?.trim() || ""));
+    const seen = new Set<Element>();
+    const entries: { title: string; imageUrls: string[]; details: string }[] = [];
+    for (const screenshotsSection of screenshots) {
+      const screenshotsBody = screenshotsSection.querySelector(":scope > .sp-body");
+      if (!screenshotsBody) continue;
+      for (const child of Array.from(screenshotsBody.querySelectorAll(".sp-wrap"))) {
+        if (seen.has(child)) continue;
+        seen.add(child);
+        const title = child.querySelector(":scope > .sp-head")?.textContent?.trim() || "";
+        const body = child.querySelector(":scope > .sp-body");
+        if (!title || !body) continue;
+        const imageUrls = Array.from(body.querySelectorAll("var.postImg, img"))
+          .filter((image) => image.closest(".sp-wrap") === child && !(image.matches("img") && image.closest("var.postImg")))
+          .flatMap((image) => {
+            const source = image.getAttribute("title") || image.getAttribute("src");
+            const href = image.closest("a")?.getAttribute("href");
+            if (!source) return [];
+            try { return [new URL(href || source, location.href).href]; } catch { return []; }
+          });
+        const ownBody = body.cloneNode(true) as Element;
+        ownBody.querySelectorAll(".sp-wrap, .sp-title").forEach((node) => node.remove());
+        entries.push({ title, imageUrls: [...new Set(imageUrls)], details: ownBody.textContent || "" });
       }
-      if (node instanceof Element && node.matches("h3.sp-title")) return;
-      if (node instanceof Element && node.matches(".sp-head")) {
-        const section = node.parentElement;
-        const heading = node.textContent?.trim() || "";
-        if (section?.querySelector("var.postImg, img") && !section.querySelector(".sp-body .sp-wrap")) {
-          result.push({ text: /\.(mp4|avi|mkv|mov|wmv|flv|webm|m4v|ts|mpg|mpeg|rmvb|rm)(?:\s|$)/i.test(heading) ? heading : `${heading}.mp4` });
-        }
-        return;
-      }
-      if (node instanceof Element && node.matches("var.postImg, img")) {
-        const source = node.getAttribute("title") || node.getAttribute("src");
-        const href = node.closest("a")?.getAttribute("href");
-        if (source) result.push({ image: new URL(href || source, location.href).href });
-        return;
-      }
-      for (const child of Array.from(node.childNodes)) visit(child);
-    };
-    visit(root);
-    return result;
+    }
+    return entries;
   });
-  return parsePackTokens(tokens);
+  return parsePackTopicSections(sections);
 }
 
 async function topicFiles(topicUrl: string, signal?: AbortSignal): Promise<PackTopicFile[]> {
@@ -100,22 +163,27 @@ export async function getPackFiles(
   signal?: AbortSignal, onlyFilePath?: string,
 ): Promise<PackFile[]> {
   signal?.throwIfAborted();
+  const keyFor = (file: PackFile) => createHash("sha256").update(JSON.stringify([PACK_PREVIEW_VERSION, file.filePath, file.sizeBytes, file.mtimeMs, item.topicUrl])).digest("hex");
   const paths = findVideoFiles(item.filePath).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const existingPaths = new Set(paths);
-  for (const old of store.getPackFiles(item.id)) {
+  const oldFiles = store.getPackFiles(item.id);
+  for (const old of oldFiles) {
     if (!existingPaths.has(old.filePath)) store.deletePackFile(old.id);
   }
   const files = paths.map((filePath) => {
     const stat = fs.statSync(filePath);
-    return store.upsertPackFile(item.id, { name: path.relative(item.filePath, filePath), filePath,
+    const file = store.upsertPackFile(item.id, { name: path.relative(item.filePath, filePath), filePath,
       size: formatFileSize(stat.size), sizeBytes: stat.size, mtimeMs: stat.mtimeMs });
+    if (!file.imageOverride && file.preparedKey !== keyFor(file)) {
+      return store.updatePackFile(file.id, { cachedImage: null, screenshotUrl: null })!;
+    }
+    return file;
   }).filter((file) => !onlyFilePath || file.filePath === onlyFilePath);
   for (const file of files) onFile?.(file);
   const imagesDir = prepareImagesDirectory(path.dirname(item.filePath));
-  const keyFor = (file: PackFile) => createHash("sha256").update(file.filePath + file.sizeBytes + file.mtimeMs + (item.topicUrl ?? "")).digest("hex");
   const needsPreparation = (file: PackFile) => file.preparedKey !== keyFor(file)
     || !!file.cachedImage && !fs.existsSync(path.join(imagesDir, file.cachedImage));
-  const mappingPath = path.join(imagesDir, createHash("sha256").update(item.filePath + (item.topicUrl ?? "")).digest("hex") + ".json");
+  const mappingPath = path.join(imagesDir, createHash("sha256").update(JSON.stringify([PACK_PREVIEW_VERSION, item.filePath, item.topicUrl])).digest("hex") + ".json");
   let mappings: PackTopicFile[] = [];
   if (item.topicUrl && files.some(needsPreparation)) {
     try { mappings = JSON.parse(fs.readFileSync(mappingPath, "utf8")) as PackTopicFile[]; }
@@ -126,11 +194,12 @@ export async function getPackFiles(
       } catch { signal?.throwIfAborted(); /* Local videos remain available offline. */ }
     }
   }
+  const localNames = paths.map((filePath) => path.relative(item.filePath, filePath));
   const result: PackFile[] = [];
   for (const file of files) {
     signal?.throwIfAborted();
     if (!needsPreparation(file)) { result.push(file); continue; }
-    const match = matchPackFile(file.name, mappings);
+    const match = matchPackFile(file.name, mappings, localNames);
     const key = keyFor(file);
     const preview = `${key}.jpg`;
     const previewPath = path.join(imagesDir, preview);
@@ -152,8 +221,17 @@ export async function getPackFiles(
     } catch { signal?.throwIfAborted(); /* ffprobe is optional. */ }
     let cachedImage = file.imageOverride ? file.cachedImage : fs.existsSync(previewPath) ? preview : null;
     if (!file.imageOverride && !cachedImage && match?.image) {
-      const downloaded = await downloadAndCacheImage(match.image, `${file.filePath}:${item.topicUrl}`, imagesDir, signal).catch(() => null);
-      if (downloaded) cachedImage = validatedDownloadedImage(imagesDir, downloaded);
+      // Existing bytes may be reused by source URL, never by the previous file assignment.
+      const previous = oldFiles.find((old) => !old.imageOverride && old.screenshotUrl === match.image
+        && old.cachedImage && fs.existsSync(path.join(imagesDir, old.cachedImage)));
+      if (previous?.cachedImage) cachedImage = validatedDownloadedImage(imagesDir, previous.cachedImage);
+      if (!cachedImage) {
+        // Include the source: rematching a file must not overwrite bytes that
+        // another member reused from its previous screenshot assignment.
+        const downloaded = await downloadAndCacheImage(match.image,
+          JSON.stringify([PACK_PREVIEW_VERSION, file.filePath, item.topicUrl, match.image]), imagesDir, signal);
+        if (downloaded) cachedImage = validatedDownloadedImage(imagesDir, downloaded);
+      }
     }
     if (!file.imageOverride && !cachedImage) {
       try {

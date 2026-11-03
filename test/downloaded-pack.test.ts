@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { createHash } from "node:crypto";
 import { startServer } from "../src/core/server/index.js";
-import { parsePackTokens, matchPackFile, parsePackDuration } from "../src/downloaded/pack.js";
+import { parsePackTokens, parsePackTopicSections, matchPackFile, parsePackDuration, getPackFiles } from "../src/downloaded/pack.js";
 
 test("pack topic parser associates screenshots and durations by filename, not file order", () => {
   const files = parsePackTokens([{ image: "poster" }, { text: "Имя файла: Second.MP4" },
@@ -35,6 +36,20 @@ test("pack import is one item, skips network on request and survives incremental
     const [item] = store.getAll();
     assert.equal(item!.kind, "pack"); assert.equal(item!.size, "8 B");
     assert.equal(item!.topicUrl, null);
+    const member = store.getPackFiles(item!.id)[0]!;
+    const legacyKey = createHash("sha256").update(JSON.stringify([
+      "screenshot-child-html-v4", member.filePath, member.sizeBytes, member.mtimeMs, item!.topicUrl,
+    ])).digest("hex");
+    fs.writeFileSync(path.join(root, ".images", "legacy-wrong.jpg"), "wrong cached screenshot");
+    store.updatePackFile(member.id, { cachedImage: "legacy-wrong.jpg", screenshotUrl: "https://example.invalid/wrong.jpg", preparedKey: legacyKey });
+    const emittedImages: (string | null)[] = [];
+    await getPackFiles(store, item!, (file) => { emittedImages.push(file.cachedImage); });
+    assert.ok(emittedImages.every((image) => image !== "legacy-wrong.jpg"), "old automatic screenshots are not streamed as current matches");
+    assert.equal(store.getPackFile(member.id)?.screenshotUrl, null);
+    store.updatePackFile(member.id, { cachedImage: "legacy-wrong.jpg", imageOverride: 1, preparedKey: legacyKey });
+    await getPackFiles(store, item!);
+    assert.equal(store.getPackFile(member.id)?.cachedImage, "legacy-wrong.jpg", "manually selected images survive rematching");
+    store.updatePackFile(member.id, { cachedImage: null, imageOverride: 0, preparedKey: null });
     assert.match(await (await request("scan-incremental", { folderPath: root })).text(), /No new files/);
     assert.equal(store.getAll().length, 1);
     store.updateItem(item!.id, { title: "Preserve pack metadata", comments: "Keep me", tags: ["favorite"] });
@@ -68,7 +83,7 @@ test("pack import is one item, skips network on request and survives incremental
 });
 
 test("pack headings support scene titles without extensions and bullet durations", () => {
-  const files = parsePackTokens([{ text: "Scene title.mp4" }, { text: "General: 1.72 GiB, 31 min 43 s" },
+  const files = parsePackTokens([{ heading: "Scene title" }, { text: "General: 1.72 GiB, 31 min 43 s" },
     { image: "scene-screen" }, { text: "IMG_3858.MP4 • 00:01:06 • 24.08 Mb" }, { image: "img-screen" }]);
   assert.equal(matchPackFile("Videos/Scene title.mkv", files)?.duration, "00:31:43");
   assert.equal(matchPackFile("IMG_3858.MP4", files)?.duration, "00:01:06");
@@ -150,4 +165,80 @@ test("pack duration accepts clock values and rejects malformed input", () => {
   assert.equal(parsePackDuration("01:23:45").durationSeconds, 5025);
   assert.equal(parsePackDuration(null).duration, null);
   for (const raw of [42, "2 hours", "00:80:00", "00:00:99"]) assert.throws(() => parsePackDuration(raw));
+});
+
+test("screenshot matching preserves filename punctuation and extensions", () => {
+  const files = parsePackTokens([
+    { text: "IMG_1.mp4" }, { image: "underscore" },
+    { text: "IMG1.mp4" }, { image: "plain" },
+    { text: "IMG_1.mkv" }, { image: "mkv" },
+    { text: "1 (1).mp4" }, { image: "parentheses" },
+    { text: "11.mp4" }, { image: "eleven" },
+  ]);
+  assert.equal(matchPackFile("IMG_1.mp4", files)?.image, "underscore");
+  assert.equal(matchPackFile("IMG1.mp4", files)?.image, "plain");
+  assert.equal(matchPackFile("IMG_1.mkv", files)?.image, "mkv");
+  assert.equal(matchPackFile("1 (1).mp4", files)?.image, "parentheses");
+  assert.equal(matchPackFile("11.mp4", files)?.image, "eleven");
+  assert.equal(matchPackFile("IMG 1.mp4", files), undefined);
+  assert.equal(matchPackFile("IMG_1.avi", files), undefined);
+});
+
+test("screenshot ownership cannot leak from one topic section into another", () => {
+  const files = parsePackTokens([
+    { scope: "start" }, { heading: "missing.mp4" }, { scope: "end" },
+    { scope: "start" }, { heading: "Screenshots" }, { image: "unrelated" }, { scope: "end" },
+    { scope: "start" }, { heading: "second.mp4" },
+    { scope: "start" }, { heading: "Screenshots" }, { image: "second" }, { scope: "end" }, { scope: "end" },
+  ]);
+  assert.equal(matchPackFile("missing.mp4", files)?.image, null);
+  assert.equal(matchPackFile("second.mp4", files)?.image, "second");
+});
+
+test("ambiguous filenames or conflicting topic screenshots use local fallback", () => {
+  const files = parsePackTokens([{ text: "same.mp4" }, { image: "one" }, { text: "same.mp4" }, { image: "two" }]);
+  assert.equal(matchPackFile("same.mp4", files), undefined);
+  const single = files.slice(0, 1);
+  assert.equal(matchPackFile("a/same.mp4", single, ["a/same.mp4", "b/same.mp4"]), undefined);
+  assert.equal(matchPackFile("same.mp4", single, ["same.mp4", "b/same.mp4"]), undefined);
+  const titles = parsePackTokens([{ heading: "same" }, { image: "title" }]);
+  assert.equal(matchPackFile("same.mp4", titles, ["same.mp4", "same.mkv"]), undefined);
+  assert.equal(matchPackFile("same.mp4", titles)?.image, "title");
+});
+
+test("a bare topic file list cannot assign a following screenshot by position", () => {
+  const files = parsePackTokens([{ text: "first.mp4" }, { text: "second.mp4" },
+    { image: "unknown-owner-one" }, { image: "unknown-owner-two" }]);
+  assert.equal(matchPackFile("first.mp4", files)?.image, null);
+  assert.equal(matchPackFile("second.mp4", files)?.image, null);
+});
+
+test("Screenshots child titles exclusively own their file image mappings", () => {
+  const files = parsePackTopicSections([
+    { title: "IMG_3858.MP4 • 00:01:06 • 24.08 Mb", imageUrls: ["https://example.test/3858.jpg"], details: "File Name: IMG_3820.MP4" },
+    { title: "IMG_3860.MP4 • 00:00:48 • 17.82 Mb", imageUrls: ["https://example.test/3860.jpg"], details: "File Name: IMG_3822.MP4" },
+    { title: "IMG_3820.MP4 • 00:00:57 • 21.21 Mb", imageUrls: ["https://example.test/3820.jpg"], details: "File Name: IMG_3860.MP4" },
+  ]);
+  assert.equal(files.length, 3);
+  assert.equal(matchPackFile("IMG_3820.MP4", files)?.image, "https://example.test/3820.jpg");
+  assert.equal(matchPackFile("IMG_3858.MP4", files)?.image, "https://example.test/3858.jpg");
+  assert.equal(matchPackFile("IMG_3860.MP4", files)?.image, "https://example.test/3860.jpg");
+  assert.equal(matchPackFile("IMG_3820.MP4", files)?.duration, "00:00:57");
+});
+
+test("topic 3321936 keeps IMG_3955 and IMG_3843 screenshots separate", () => {
+  const image3955 = "https://i129.fastpic.org/big/2026/1103/b3/f810fc0915668c1330246220f65ba5b3.jpg";
+  const image3843 = "https://i129.fastpic.org/big/2026/1103/3d/8311a159ec02848a4e2f38f59985e13d.jpg";
+  const files = parsePackTopicSections([
+    { title: "IMG_3955.MP4 • 00:00:07 • 2.70 Mb • 960x1280", imageUrls: [image3955],
+      details: "IMG_3955.MP4 • 00&#58;00&#58;07 • 2.70 Mb" },
+    { title: "IMG_3843.MP4 • 00:00:39 • 13.89 Mb • 960x1280", imageUrls: [image3843],
+      details: "IMG_3843.MP4 • 00&#58;00&#58;39 • 13.89 Mb" },
+  ]);
+  for (const ordered of [files, [...files].reverse()]) {
+    const localNames = ["IMG_3843.MP4", "IMG_3955.MP4"];
+    assert.equal(matchPackFile("IMG_3955.MP4", ordered, localNames)?.image, image3955);
+    assert.equal(matchPackFile("IMG_3955.MP4", ordered, localNames)?.duration, "00:00:07");
+    assert.equal(matchPackFile("IMG_3843.MP4", ordered, localNames)?.image, image3843);
+  }
 });

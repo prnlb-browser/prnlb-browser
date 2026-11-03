@@ -152,3 +152,72 @@ test("LAN library authenticates, isolates desktop APIs, streams known files, and
     assert.deepEqual(sharing.status().urls, []);
   } finally { sharing.close(); fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test("LAN packs list visible files and stream only children of the requested pack", async () => {
+  const { createDownloadedStore } = await import("../src/downloaded/store.js");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "prnlb-sharing-pack-"));
+  const store = createDownloadedStore(path.join(root, "downloaded.db"));
+  const folder = path.join(root, "pack");
+  fs.mkdirSync(path.join(folder, "nested"), { recursive: true });
+  fs.mkdirSync(path.join(root, ".images"));
+  fs.writeFileSync(path.join(root, ".images", "scene.jpg"), "preview");
+  fs.writeFileSync(path.join(folder, "nested", "scene.mp4"), "0123456789");
+  fs.writeFileSync(path.join(root, "outside.mp4"), "secret");
+  fs.symlinkSync(path.join(root, "outside.mp4"), path.join(folder, "escape.mp4"));
+  store.insert({ kind: "pack", fileName: "pack", filePath: folder,
+    title: "Pack title", topicUrl: null, postImage: null, cachedImage: null,
+    starring: null, productionDate: null, duration: null, size: null });
+  const pack = store.getAll()[0]!;
+  const file = store.upsertPackFile(pack.id, { name: "nested/scene.mp4", filePath: path.join(folder, "nested", "scene.mp4"), size: "10 B", sizeBytes: 10, mtimeMs: 1 });
+  store.updatePackFile(file.id, { cachedImage: "scene.jpg", duration: "00:01:00", tags: ["Favorite"] });
+  const hidden = store.upsertPackFile(pack.id, { name: "hidden.mp4", filePath: file.filePath + ".hidden", size: "0 B", sizeBytes: 0, mtimeMs: 1 });
+  store.updatePackFile(hidden.id, { hidden: 1 });
+  const escape = store.upsertPackFile(pack.id, { name: "escape.mp4", filePath: path.join(folder, "escape.mp4"), size: "6 B", sizeBytes: 6, mtimeMs: 1 });
+  const app = { staticDir: path.resolve("public"), getDownloadedStore: () => store, getActressStore: () => ({ getAll: () => [] }) } as unknown as AppContext;
+  const sharing = new DownloadedSharing(app);
+  const port = await unusedPort();
+  const base = `http://127.0.0.1:${port}`;
+  const headers = { Authorization: `Basic ${Buffer.from("viewer:key").toString("base64")}` };
+  store.insert({ ...pack, fileName: "Other pack", filePath: path.join(root, "other-pack") });
+  const otherPack = store.getAll().find(item => item.fileName === "Other pack")!;
+  const endpoint = `/items/${pack.id}/files`;
+  try {
+    await sharing.configure({ enabled: true, port, username: "viewer", accessKey: "key" });
+    assert.equal((await fetch(base + endpoint)).status, 401);
+    const library = await (await fetch(base + "/library", { headers })).json();
+    assert.equal(library.find((item: { id: number }) => item.id === pack.id).kind, "pack");
+    const { files } = await (await fetch(base + endpoint, { headers })).json();
+    assert.equal(files.length, 2);
+    const scene = files.find((entry: { id: number }) => entry.id === file.id);
+    assert.equal(scene.fileName, "nested/scene.mp4");
+    assert.equal(scene.duration, "00:01:00");
+    assert.equal(scene.hasImage, true);
+    assert.equal(scene.filePath, undefined);
+    assert.equal(scene.cachedImage, undefined);
+    const partial = await fetch(base + `${endpoint}/${file.id}/file`, { headers: { ...headers, Range: "bytes=2-4" } });
+    assert.equal(partial.status, 206);
+    assert.equal(await partial.text(), "234");
+    const head = await fetch(base + `${endpoint}/${file.id}/file`, { method: "HEAD", headers });
+    assert.equal(head.headers.get("content-length"), "10");
+    const download = await fetch(base + `${endpoint}/${file.id}/file?download=1`, { headers });
+    assert.match(download.headers.get("content-disposition")!, /attachment/);
+    assert.equal(await download.text(), "0123456789");
+    assert.equal(await (await fetch(base + `${endpoint}/${file.id}/image`, { headers })).text(), "preview");
+    for (const route of [`${endpoint}/${hidden.id}/file`, `${endpoint}/${escape.id}/file`,
+      `${endpoint}/9999/file`, `/items/9999/files/${file.id}/file`, `/items/${otherPack.id}/files/${file.id}/file`, `/items/${pack.id}/file`]) {
+      assert.equal((await fetch(base + route, { headers })).status, 404, route);
+    }
+    const login = await fetch(base + "/login", { method: "POST", redirect: "manual",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ username: "viewer", password: "key" }) });
+    const token = new URL(login.headers.get("location")!, base).searchParams.get("check")!;
+    const session = `${base}/session/${token}`;
+    assert.equal((await fetch(session + endpoint)).status, 200);
+    assert.equal(await (await fetch(session + `${endpoint}/${file.id}/image`)).text(), "preview");
+    assert.equal(await (await fetch(session + `${endpoint}/${file.id}/file`)).text(), "0123456789");
+    store.updatePackFile(file.id, { cachedImage: "../outside.mp4" });
+    assert.equal((await fetch(base + `${endpoint}/${file.id}/image`, { headers })).status, 404);
+  } finally {
+    sharing.close(); store.close(); fs.rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -78,13 +78,17 @@ copy the displayed local `/mcp` endpoint into an MCP client. It listens only on
 its own loopback HTTP server on the configurable port (3002 by default).
 Port changes save automatically and apply immediately. Screenshot tools return MCP image content scaled
 to a maximum dimension of 600 pixels by default; `every`, `offset`, and `limit`
-can be used to sample large screenshot sets.
+can be used to sample large screenshot sets. Downloaded list and detail responses
+include `type` and `kind`, both `file` or `pack`.
 
 Local network sharing is disabled by default. Enable it under **Config → Local
 network sharing** and save, then open a displayed HTTP address on another device
 and sign in with the shown username and access key. Browsers that block cookies
 automatically use a private session URL, valid for up to 12 hours. Treat that URL
 like a password; changing sharing credentials or stopping sharing ends the session.
+Packs have a **Browse files** view with file search, previews, playback, and individual
+downloads. Hidden pack files are omitted. Pack metadata and previews use the saved
+playlist prepared by the desktop app.
 Keep the app running; playback
 depends on browser format support. Use a trusted local network and do not forward
 the sharing port to the internet.
@@ -173,7 +177,7 @@ the script. Automatic refresh uses the Downloaded tab’s Refresh progress, stat
 controls, and filtered list update. Manual and automatic Downloaded scans are serialized. A refresh already
 in progress stops at its next cancellation check. Closing the app cancels active tasks.
 
-Downloaded packs can be added with **Add pack folder** next to **Add File**. Both imports ask whether to search Pornolab automatically; choose Cancel to import without searching, then use **Set topic URL** later. Packs occupy one library card; **Play list** opens their videos with individual previews, names, durations, sizes, and playback buttons. Folder scans skip existing pack folders and preserve their records and previews. Topic screenshots are matched by filename or scene heading; local frame extraction and duration probing use optional `ffmpeg` and `ffprobe` executables on PATH. When these tools or a supported preview are unavailable, playback remains available with an explicit missing-preview/length label. Deleting a pack folder deletes all its contents; **Delete DB record** keeps the folder.
+Downloaded packs can be added with **Add pack folder** next to **Add File**. Both imports ask whether to search Pornolab automatically; choose Cancel to import without searching, then use **Set topic URL** later. Packs occupy one library card; **Play list** opens their videos with individual previews, names, durations, sizes, and playback buttons. Folder scans skip existing pack folders and preserve their records and previews. Automatic topic screenshots come from the topic HTML: each file is matched by filename to a child spoiler title under **Скриншоты**, and its image is taken only from that child’s body. Missing or ambiguous matches fall back to a frame from the actual video. Old automatic screenshot matches are rebuilt when a playlist opens, preserving manually selected images; local frame extraction and duration probing use optional `ffmpeg` and `ffprobe` executables on PATH. When these tools or a supported preview are unavailable, playback remains available with an explicit missing-preview/length label. Deleting a pack folder deletes all its contents; **Delete DB record** keeps the folder.
 
 Pack imports resolve and save per-file screenshots and probe media details before completing. The playlist supports search, the shared tag dialog, topic-style visibility and tag filters, and sorting by name, size, length, resolution or modification date. Hover or focus a row screenshot to enlarge it. **⋯ → ✏️ Edit** keeps the real file name and size read-only, allows duration edits, accepts an image URL or a local image through the image section’s **📂 Choose file** button, and supports the same Download / Resolve and Remove image controls as topic editing; per-file tags, visibility and screenshot overrides persist across restarts. **Delete File** removes that video from disk and from its pack.
 
