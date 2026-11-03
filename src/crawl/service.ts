@@ -1,6 +1,6 @@
 import type { AppContext } from "../core/server/context.js";
 import type { TopicData } from "../core/types.js";
-import { hideDuplicateQualities } from "./duplicate-hiding.js";
+import { hideDuplicateQualities } from "../core/duplicate-hiding.js";
 import { crawl } from "./scraper.js";
 
 export async function runCrawl(app: AppContext): Promise<void> {

@@ -461,6 +461,7 @@ textarea { resize: vertical; min-height: 5rem; }
   min-width: 0;
   max-width: 100%;
 }
+.result-card[hidden] { display: none; }
 .result-card:hover { border-color: var(--text-muted); }
 .result-card:has(.result-thumb:hover) { z-index: 60; }
 /* An open menu must also float above previews in neighboring cards. */

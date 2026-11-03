@@ -67,6 +67,11 @@ The source is organized by application tab under `src/config`, `src/crawl`,
 platform, server, scraping, image, and renderer functionality lives under
 `src/core`.
 `public/app.js` is generated from the feature `client.js` files during builds.
+The build also compiles the shared `src/core/duplicate-hiding.ts` helper for Search.
+
+Duplicate Topics settings apply to Crawl and the current Search results page.
+Search hides matching quality variants as duration details load, and updates when
+duplicate settings are saved.
 
 The embedded MCP server is disabled by default. Enable it in the Config tab and
 copy the displayed local `/mcp` endpoint into an MCP client. It listens only on

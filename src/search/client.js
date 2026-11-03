@@ -123,6 +123,8 @@ async function performSearch(start = 0) {
   isSearching = true;
   btnSearch.disabled = true;
   btnSearch.textContent = t("⏳ Searching...");
+  ++searchDetailGeneration;
+  lastSearchResults = [];
   searchResultsContainer.innerHTML = "";
   const paginationEl = document.getElementById("search-pagination");
   if (paginationEl) paginationEl.innerHTML = "";
@@ -199,17 +201,31 @@ async function performSearch(start = 0) {
   }
 }
 
+function applySearchDuplicateHiding() {
+  const settings = config?.duplicateHiding;
+  const hiddenUrls = new Set();
+  if (settings?.enabled ?? true) {
+    hideDuplicateQualities(lastSearchResults, settings?.preferredQuality ?? "1080p", (topic) => {
+      hiddenUrls.add(topic.topicUrl);
+    });
+  }
+  const cards = searchResultsContainer.querySelectorAll(".result-card");
+  for (const card of cards) card.hidden = hiddenUrls.has(card.dataset.url);
+  showStatus(searchStatus, t("{count} results found", {
+    count: lastSearchResults.length - hiddenUrls.size,
+  }), false);
+}
+
 function renderSearchResults(topics) {
+  lastSearchResults = topics || [];
+  ++searchDetailGeneration;
+
   if (!topics || topics.length === 0) {
     searchResultsContainer.innerHTML =
       `<div class="empty-state">${esc(t("No results found."))}</div>`;
     showStatus(searchStatus, t("No results"), false);
     return;
   }
-
-  lastSearchResults = topics;
-
-  showStatus(searchStatus, t("{count} results found", { count: topics.length }), false);
 
   searchResultsContainer.innerHTML = topics
     .map((topic, idx) => {
@@ -242,6 +258,8 @@ function renderSearchResults(topics) {
       </div>`;
     })
     .join("");
+
+  applySearchDuplicateHiding();
 
   // Load topic details (post image + metadata) in background
   loadSearchDetails();
@@ -321,9 +339,9 @@ async function loadSearchDetails() {
     const topicUrl = card.dataset.url;
     if (!topicUrl) return;
 
-    // Skip cards that already have a real image
+    // Duplicate matching also needs duration, even when an image is present.
     const existingImg = card.querySelector(".result-thumb");
-    if (existingImg) return;
+    if (existingImg && lastSearchResults[Number(card.dataset.idx)]?.duration) return;
 
     try {
       const res = await fetch(`/api/topic/details?url=${encodeURIComponent(topicUrl)}`);
@@ -411,6 +429,7 @@ async function loadSearchDetails() {
         if (details.starring) lastSearchResults[idx].starring = details.starring;
         if (details.productionDate) lastSearchResults[idx].productionDate = details.productionDate;
         if (details.duration) lastSearchResults[idx].duration = details.duration;
+        applySearchDuplicateHiding();
       }
     } catch {}
   }

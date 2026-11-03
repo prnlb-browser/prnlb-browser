@@ -139,6 +139,10 @@ async function saveConfigPanel(panel) {
       const error = await res.json().catch(() => ({}));
       throw new Error(error.error || t("Save failed"));
     }
+    if (panel === "duplicates") {
+      config.duplicateHiding = patch.duplicateHiding;
+      if (lastSearchResults.length) applySearchDuplicateHiding();
+    }
     if (panel === "torrent") config.torrentAction = patch.torrentAction;
     if (panel === "screen-time") {
       config.screenTime = patch.screenTime;

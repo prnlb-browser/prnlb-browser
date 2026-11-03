@@ -1,4 +1,4 @@
-import type { TopicData } from "../core/types.js";
+import type { TopicData } from "./types.js";
 
 export type VideoQuality = "1080p" | "2160p" | "720p";
 

@@ -20,6 +20,7 @@ function setup() {
   const statuses: { text: string; error: boolean }[] = [];
   const context = vm.createContext({
     config: structuredClone(state.saved), isRunning: false, URL,
+    lastSearchResults: [], applySearchDuplicateHiding: () => {},
     window: { location: { origin: "http://localhost:54526" } },
     document: { getElementById: element },
     t: (text: string) => text,
@@ -175,4 +176,18 @@ test("changing language stores the choice and reloads the app", () => {
   handlers.get("picker:change")!();
   assert.deepEqual(stored, [["prnlb-locale", "ru"]]);
   assert.equal(reloads, 1);
+});
+
+
+test("saving duplicate settings refreshes the current Search results with the saved quality", async () => {
+  const { context, element } = setup();
+  let refreshes = 0;
+  context.lastSearchResults = [{}];
+  context.applySearchDuplicateHiding = () => { refreshes++; };
+  element("cfg-duplicate-hiding-enabled").checked = false;
+  element("cfg-duplicate-hiding-quality").value = "2160p";
+  await element("btn-save-duplicates").handlers.click();
+  assert.equal(refreshes, 1);
+  assert.equal(context.config.duplicateHiding.enabled, false);
+  assert.equal(context.config.duplicateHiding.preferredQuality, "2160p");
 });
