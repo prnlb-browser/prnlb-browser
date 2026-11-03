@@ -1448,3 +1448,11 @@ textarea { resize: vertical; min-height: 5rem; }
 .torrent-script-row { flex-direction: column; align-items: stretch; }
 .torrent-script-row > label { min-width: 0; }
 #torrent-action-panel h3 { margin-top: 1rem; }
+
+.downloaded-list-filters {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

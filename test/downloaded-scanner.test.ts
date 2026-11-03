@@ -9,6 +9,7 @@ import {
   findVideoFiles,
   prepareImagesDirectory,
   readFileStats,
+  validateDownloadedFile,
 } from "../src/downloaded/scanner.js";
 
 describe("downloaded scanner", () => {
@@ -33,6 +34,18 @@ describe("downloaded scanner", () => {
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("allows nested video files inside the selected folder", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "prnlb-selected-file-"));
+    try {
+      fs.mkdirSync(path.join(root, "nested"));
+      const file = path.join(root, "nested", "movie.MKV");
+      fs.writeFileSync(file, "video");
+      assert.deepEqual(validateDownloadedFile(file, root), { ok: true, absolutePath: file });
+      assert.equal(validateDownloadedFile(file, "").ok, false);
+      assert.equal(validateDownloadedFile(file, path.join(root, "nested", "missing")).ok, false);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
 
   it("prepares and optionally cleans the preview directory", () => {

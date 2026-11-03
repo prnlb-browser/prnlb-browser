@@ -19,6 +19,7 @@ export interface CrawlState {
 
 export class AppContext {
   readonly torrentActions = new TorrentActions(this);
+  readonly downloadedScanControllers = new Set<AbortController>();
   downloadedScanQueue: Promise<void> = Promise.resolve();
   readonly mcp = new McpListener(this);
   readonly sharing = new DownloadedSharing(this);

@@ -105,6 +105,8 @@ const UI_TRANSLATIONS = {
     "Everywhere": "Везде",
     "Downloaded Files": "Загруженные файлы",
     "Select folder containing downloaded videos...": "Выберите папку с загруженными видео...",
+    "＋ Add File": "＋ Добавить файл",
+    "Enter video file path:": "Введите путь к видеофайлу:",
     "📁 Select Folder": "📁 Выбрать папку",
     "Search file / title / cast / tag...": "Поиск по файлу / названию / актерам / тегу...",
     "File creation date": "Дата создания файла",

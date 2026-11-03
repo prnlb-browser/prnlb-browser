@@ -2,6 +2,8 @@
 
 const folderPathInput = document.getElementById("folder-path");
 const btnSelectFolder = document.getElementById("btn-select-folder");
+const btnAddFile = document.getElementById("btn-add-file");
+const btnCancelDownloadedScan = document.getElementById("btn-cancel-downloaded-scan");
 const btnRefresh = document.getElementById("btn-refresh");
 const downloadedStatus = document.getElementById("downloaded-status");
 const downloadedProgress = document.getElementById("downloaded-progress");
@@ -31,7 +33,7 @@ const downloadedTagFilter = createTagFilterControl({
   wrapEl: downloadedFilterTagsWrap,
   clearBtnEl: downloadedClearTagsBtn,
   onChange: () => {
-    if (currentFolder) loadDownloadedItems();
+    loadDownloadedItems();
   },
 });
 
@@ -48,12 +50,12 @@ async function loadSavedFolder() {
     if (folderPath) {
       folderPathInput.value = folderPath;
       currentFolder = folderPath;
-      btnRefresh.disabled = false;
-      // Populate the tag filter from the persisted database before loading
-      // items so the toolbar is usable as soon as the tab is visible.
-      loadAllKnownTags();
-      loadDownloadedItems();
+      btnRefresh.disabled = isScanning;
+      btnAddFile.disabled = isScanning;
     }
+    // Restore the saved library and filters.
+    loadAllKnownTags();
+    loadDownloadedItems();
   } catch {}
 }
 loadSavedFolder();
@@ -81,6 +83,7 @@ btnSelectFolder.addEventListener("click", async () => {
     body: JSON.stringify({ folderPath: folder }),
   });
   btnRefresh.disabled = false;
+  btnAddFile.disabled = false;
 
   await scanFolder(folder, "scan-folder");
 });
@@ -91,11 +94,41 @@ btnRefresh.addEventListener("click", async () => {
   await scanFolder(currentFolder, "scan-incremental");
 });
 
-// Both the Refresh button and Torrent tasks use this scan UI lifecycle.
+btnAddFile.addEventListener("click", async () => {
+  if (isScanning || !currentFolder) return;
+  try {
+    const filePath = isElectron() && window.electronAPI.selectVideoFile
+      ? await window.electronAPI.selectVideoFile(currentFolder)
+      : prompt(t("Enter video file path:"));
+    if (filePath) await scanFolder(filePath, "add-file");
+  } catch (error) {
+    showStatus(downloadedStatus, `Error: ${error.message}`, true);
+  }
+});
+
+btnCancelDownloadedScan.addEventListener("click", cancelDownloadedScan);
+
+async function cancelDownloadedScan() {
+  if (!isScanning) return;
+  btnCancelDownloadedScan.disabled = true;
+  showStatus(downloadedStatus, t("Cancelling…"), false);
+  try {
+    const response = await fetch("/api/downloaded/cancel-scan", { method: "POST" });
+    if (!response.ok) throw new Error(`Request failed (${response.status})`);
+  } catch (error) {
+    showStatus(downloadedStatus, `Error: ${error.message}`, true);
+    btnCancelDownloadedScan.disabled = !isScanning;
+  }
+}
+
+// Folder scans, single-file imports and Torrent tasks share this lifecycle.
 function beginDownloadedScan(mode) {
   isScanning = true;
   btnSelectFolder.disabled = true;
+  btnAddFile.disabled = true;
   btnRefresh.disabled = true;
+  btnCancelDownloadedScan.hidden = false;
+  btnCancelDownloadedScan.disabled = false;
 
   downloadedProgress.hidden = false;
   downloadedProgressLog.textContent = "";
@@ -129,6 +162,12 @@ function handleDownloadedScanProgress(data) {
     loadAllKnownTags();
     loadDownloadedItems();
     return true;
+  } else if (data.phase === "cancelled") {
+    downloadedProgressLog.textContent += `\n⏹ ${t("Cancelled")}\n`;
+    showStatus(downloadedStatus, t("Cancelled"), false);
+    loadAllKnownTags();
+    loadDownloadedItems();
+    return true;
   } else if (data.phase === "error") {
     downloadedProgressLog.textContent += `\n❌ ${data.message}\n`;
     showStatus(downloadedStatus, `Error: ${data.message}`, true);
@@ -144,7 +183,10 @@ function endDownloadedScan() {
   isScanning = false;
   downloadedAutomaticScanId = null;
   btnSelectFolder.disabled = false;
+  btnAddFile.disabled = !currentFolder;
   btnRefresh.disabled = !currentFolder;
+  btnCancelDownloadedScan.hidden = true;
+  btnCancelDownloadedScan.disabled = true;
 }
 
 // Torrent tasks run the same server-side incremental scan. Replay their progress
@@ -192,7 +234,7 @@ async function scanFolder(folderPath, mode) {
     const res = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ folderPath }),
+      body: JSON.stringify(mode === "add-file" ? { filePath: folderPath } : { folderPath }),
     });
 
     if (!res.ok) {
@@ -445,7 +487,13 @@ downloadedContainer.addEventListener("click", async (e) => {
           } else if (data.phase === "done") {
             showStatus(downloadedStatus, data.message, false);
             await loadDownloadedItems();
-          } else if (data.phase === "error") {
+          } else if (data.phase === "cancelled") {
+    downloadedProgressLog.textContent += `\n⏹ ${t("Cancelled")}\n`;
+    showStatus(downloadedStatus, t("Cancelled"), false);
+    loadAllKnownTags();
+    loadDownloadedItems();
+    return true;
+  } else if (data.phase === "error") {
             showStatus(downloadedStatus, `Error: ${data.message}`, true);
           }
         }
@@ -797,7 +845,13 @@ async function streamEditSse(res, applyBtn, clearBtn) {
             editProgressLog.textContent += `🔍 ${data.message}\n`;
             editProgressLog.scrollTop = editProgressLog.scrollHeight;
           }
-        } else if (data.phase === "error") {
+        } else if (data.phase === "cancelled") {
+    downloadedProgressLog.textContent += `\n⏹ ${t("Cancelled")}\n`;
+    showStatus(downloadedStatus, t("Cancelled"), false);
+    loadAllKnownTags();
+    loadDownloadedItems();
+    return true;
+  } else if (data.phase === "error") {
           if (editProgressLog) editProgressLog.textContent += `\n❌ ${data.message}\n`;
           if (applyBtn) applyBtn.disabled = false;
           if (clearBtn) clearBtn.disabled = false;
@@ -902,7 +956,13 @@ setUrlApply.addEventListener("click", async () => {
             setUrlStatus.textContent = url ? "Topic URL set — refreshing..." : "Topic URL cleared — refreshing...";
             setUrlStatus.className = "status-msg success";
             await loadDownloadedItems();
-          } else if (data.phase === "error") {
+          } else if (data.phase === "cancelled") {
+    downloadedProgressLog.textContent += `\n⏹ ${t("Cancelled")}\n`;
+    showStatus(downloadedStatus, t("Cancelled"), false);
+    loadAllKnownTags();
+    loadDownloadedItems();
+    return true;
+  } else if (data.phase === "error") {
             setUrlLog.textContent += `\n❌ ${data.message}\n`;
             setUrlStatus.textContent = `Error: ${data.message}`;
             setUrlStatus.className = "status-msg error";
@@ -933,13 +993,13 @@ setUrlApply.addEventListener("click", async () => {
 
 if (downloadedSortDir) {
   downloadedSortDir.addEventListener("change", () => {
-    if (currentFolder) loadDownloadedItems();
+    loadDownloadedItems();
   });
 }
 
 // Eagerly load the known-tag list so the toolbar filter appears as soon
-// as the user opens the Downloaded tab (if a folder is already selected).
-if (currentFolder) loadAllKnownTags();
+// as the user opens the Downloaded tab.
+loadAllKnownTags();
 
 // --- Downloaded: tag management ---
 
@@ -998,13 +1058,13 @@ if (downloadedSearchInput) {
   downloadedSearchInput.addEventListener("input", () => {
     if (searchDebounce) clearTimeout(searchDebounce);
     searchDebounce = setTimeout(() => {
-      if (currentFolder) loadDownloadedItems();
+      loadDownloadedItems();
     }, 200);
   });
   downloadedSearchInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
-      if (currentFolder) loadDownloadedItems();
+      loadDownloadedItems();
     }
   });
 }
@@ -1016,12 +1076,12 @@ if (downloadedFilterActress) {
 }
 if (downloadedSortBy) {
   downloadedSortBy.addEventListener("change", () => {
-    if (currentFolder) loadDownloadedItems();
+    loadDownloadedItems();
   });
 }
 if (downloadedSortDir) {
   downloadedSortDir.addEventListener("change", () => {
-    if (currentFolder) loadDownloadedItems();
+    loadDownloadedItems();
   });
 }
 

@@ -14,6 +14,7 @@ process.env.PLAYWRIGHT_BROWSERS_PATH = app.isPackaged
 import * as fs from "node:fs";
 import { startServer } from "./server/index.js";
 import type { AppContext } from "./server/context.js";
+import { VIDEO_EXTENSIONS } from "../downloaded/scanner.js";
 import type { ItemRef, NavigateDestination } from "./types.js";
 
 let mainWindow: BrowserWindow | null = null;
@@ -43,6 +44,16 @@ function setupIpcHandlers(): void {
     });
     if (result.canceled || result.filePaths.length === 0) return null;
     return result.filePaths[0];
+  });
+
+  ipcMain.handle("dialog:selectVideoFile", async (_event, folderPath: string) => {
+    if (!mainWindow) return null;
+    const result = await dialog.showOpenDialog(mainWindow, {
+      defaultPath: folderPath,
+      properties: ["openFile"],
+      filters: [{ name: "Video files", extensions: [...VIDEO_EXTENSIONS].map((extension) => extension.slice(1)) }],
+    });
+    return result.canceled ? null : result.filePaths[0] ?? null;
   });
 
   // Show file in Finder/Explorer

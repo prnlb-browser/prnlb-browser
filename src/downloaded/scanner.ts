@@ -1,10 +1,32 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { validateFolderPath, type FolderValidation } from "../core/fs-paths.js";
 
 export const VIDEO_EXTENSIONS = new Set([
   ".mp4", ".avi", ".mkv", ".mov", ".wmv", ".flv", ".webm",
   ".m4v", ".ts", ".mpg", ".mpeg", ".rmvb", ".rm",
 ]);
+
+export function validateDownloadedFile(raw: unknown, folderPath: unknown): FolderValidation {
+  const folder = validateFolderPath(folderPath);
+  if (!folder.ok) return { ok: false, reason: "Select an existing downloaded folder first" };
+  if (typeof raw !== "string" || !path.isAbsolute(raw) || raw.split(/[\\/]+/).includes("..")) {
+    return { ok: false, reason: "filePath must be an absolute file path without '..' segments" };
+  }
+  try {
+    const absolutePath = path.resolve(raw);
+    const relative = path.relative(fs.realpathSync(folder.absolutePath), fs.realpathSync(absolutePath));
+    if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+      return { ok: false, reason: "Select a video file inside the selected folder" };
+    }
+    if (!fs.statSync(absolutePath).isFile() || !VIDEO_EXTENSIONS.has(path.extname(absolutePath).toLowerCase())) {
+      return { ok: false, reason: "Select a supported video file" };
+    }
+    return { ok: true, absolutePath };
+  } catch {
+    return { ok: false, reason: "File does not exist or is inaccessible" };
+  }
+}
 
 export function findVideoFiles(rootDir: string): string[] {
   const videoFiles: string[] = [];

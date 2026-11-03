@@ -1,11 +1,12 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import type { ServerResponse } from "node:http";
 import type { RouteHandler } from "../core/server/router.js";
-import { json, readJson, startSse } from "../core/server/http.js";
+import { json, readJson, startSse, type SseEmitter } from "../core/server/http.js";
 import { fetchTopicDetails } from "../search/scraper.js";
 import { downloadAndCacheImage } from "../core/images/downloader.js";
-import { enrichItemsWithFileStats, prepareImagesDirectory } from "./scanner.js";
-import { fetchTopicTitle, refreshDownloadedItem, scanDownloadedFolder } from "./service.js";
+import { enrichItemsWithFileStats, prepareImagesDirectory, validateDownloadedFile } from "./scanner.js";
+import { addDownloadedFile, fetchTopicTitle, refreshDownloadedItem, scanDownloadedFolder } from "./service.js";
 import type { DownloadedItem } from "../core/types.js";
 import { getKnownTags } from "../core/known-tags.js";
 import { validateFolderPath } from "../core/fs-paths.js";
@@ -72,6 +73,25 @@ function applyDownloadedFilterSort(
     return String(av).localeCompare(String(bv), undefined, { numeric: true, sensitivity: "base" }) * dir;
   });
   return sorted;
+}
+
+async function streamDownloadedScan(
+  res: ServerResponse, scan: (emit: SseEmitter, signal: AbortSignal) => Promise<void>,
+): Promise<void> {
+  const controller = new AbortController();
+  const onClose = () => controller.abort();
+  res.on("close", onClose);
+  const emit = startSse(res);
+  try {
+    await scan(emit, controller.signal);
+  } catch (error) {
+    const cancelled = controller.signal.aborted || (error instanceof Error && error.name === "AbortError");
+    emit({ phase: cancelled ? "cancelled" : "error",
+      message: cancelled ? "Cancelled" : error instanceof Error ? error.message : "Scan failed" });
+  } finally {
+    res.off("close", onClose);
+    res.end();
+  }
 }
 
 export const handleDownloadedRoutes: RouteHandler = async ({ req, res, url, method, app }) => {
@@ -155,6 +175,26 @@ export const handleDownloadedRoutes: RouteHandler = async ({ req, res, url, meth
     return true;
   }
 
+  if (url.pathname === "/api/downloaded/cancel-scan" && method === "POST") {
+    for (const task of app.torrentActions.list()) {
+      if (task.stage === "refreshing") app.torrentActions.cancel(task.id);
+    }
+    for (const controller of app.downloadedScanControllers) controller.abort();
+    json(res, { cancelled: true });
+    return true;
+  }
+
+  if (url.pathname === "/api/downloaded/add-file" && method === "POST") {
+    const { filePath } = await readJson<{ filePath?: unknown }>(req);
+    const validation = validateDownloadedFile(filePath, app.loadConfig().downloadedFolder);
+    if (!validation.ok) {
+      json(res, { error: validation.reason }, 400);
+      return true;
+    }
+    await streamDownloadedScan(res, (emit, signal) => addDownloadedFile(app, validation.absolutePath, emit, signal));
+    return true;
+  }
+
   // POST /api/downloaded/scan-folder — full scan (purges existing rows)
   if (url.pathname === "/api/downloaded/scan-folder" && method === "POST") {
     const { folderPath } = await readJson<{ folderPath: string }>(req);
@@ -163,13 +203,7 @@ export const handleDownloadedRoutes: RouteHandler = async ({ req, res, url, meth
       json(res, { error: validation.reason }, 400);
       return true;
     }
-    const emit = startSse(res);
-    try {
-      await scanDownloadedFolder(app, validation.absolutePath, true, emit);
-    } catch (error) {
-      emit({ phase: "error", message: (error as Error).message });
-    }
-    res.end();
+    await streamDownloadedScan(res, (emit, signal) => scanDownloadedFolder(app, validation.absolutePath, true, emit, signal));
     return true;
   }
 
@@ -181,13 +215,7 @@ export const handleDownloadedRoutes: RouteHandler = async ({ req, res, url, meth
       json(res, { error: validation.reason }, 400);
       return true;
     }
-    const emit = startSse(res);
-    try {
-      await scanDownloadedFolder(app, validation.absolutePath, false, emit);
-    } catch (error) {
-      emit({ phase: "error", message: (error as Error).message });
-    }
-    res.end();
+    await streamDownloadedScan(res, (emit, signal) => scanDownloadedFolder(app, validation.absolutePath, false, emit, signal));
     return true;
   }
 

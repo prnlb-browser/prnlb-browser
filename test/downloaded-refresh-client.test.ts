@@ -6,7 +6,7 @@ import vm from "node:vm";
 function fixture() {
   const source = readFileSync("src/downloaded/client.js", "utf8");
   const element = () => ({ disabled: false, hidden: true, textContent: "", style: { width: "" }, scrollTop: 0, scrollHeight: 100 });
-  const ui = { btnSelectFolder: element(), btnRefresh: element(), downloadedProgress: element(),
+  const ui = { btnSelectFolder: element(), btnAddFile: element(), btnCancelDownloadedScan: element(), btnRefresh: element(), downloadedProgress: element(),
     downloadedProgressLog: element(), downloadedProgressBar: element(), downloadedStatus: element() };
   const calls = { items: 0, tags: 0, status: "", error: false, requests: 0 };
   const context = vm.createContext({ ...ui, currentFolder: "/videos", isScanning: false,
@@ -56,6 +56,9 @@ test("automatic scan locks the folder controls while running and snapshots do no
   view.sync([task(events.slice(0, 3))]);
   assert.equal(view.ui.btnSelectFolder.disabled, true);
   assert.equal(view.ui.btnRefresh.disabled, true);
+  assert.equal(view.ui.btnAddFile.disabled, true);
+  assert.equal(view.ui.btnCancelDownloadedScan.hidden, false);
+  assert.equal(view.ui.btnCancelDownloadedScan.disabled, false);
   assert.equal(view.ui.downloadedProgressBar.style.width, "50%");
   const before = view.ui.downloadedProgressLog.textContent;
   view.sync([task(events.slice(0, 3))]);
@@ -66,6 +69,8 @@ test("automatic scan locks the folder controls while running and snapshots do no
   assert.equal(view.ui.downloadedProgressLog.textContent, completed);
   assert.equal(view.calls.items, 1);
   assert.equal(view.ui.btnSelectFolder.disabled, false);
+  assert.equal(view.ui.btnAddFile.disabled, false);
+  assert.equal(view.ui.btnCancelDownloadedScan.hidden, true);
 });
 
 test("automatic refresh errors appear in Downloaded just like manual errors", () => {
@@ -84,4 +89,21 @@ test("automatic progress waits until a manual scan releases the controls", () =>
   view.finish();
   view.sync([task(events, true)]);
   assert.equal(view.calls.items, 1);
+});
+
+
+test("cancelled scans reload partial results and keep Add File disabled without a folder", () => {
+  const view = fixture();
+  view.context.currentFolder = null;
+  view.begin();
+  view.event({ phase: "processing", current: 1, total: 4, message: "Searching" });
+  view.event({ phase: "cancelled", message: "Cancelled" });
+  view.finish();
+  assert.equal(view.calls.status, "Cancelled");
+  assert.equal(view.calls.error, false);
+  assert.equal(view.calls.items, 1);
+  assert.equal(view.ui.downloadedProgressBar.style.width, "25%");
+  assert.equal(view.ui.btnAddFile.disabled, true);
+  assert.equal(view.ui.btnRefresh.disabled, true);
+  assert.equal(view.ui.btnCancelDownloadedScan.hidden, true);
 });

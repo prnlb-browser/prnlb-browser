@@ -7,7 +7,7 @@ import { isMissingPathError } from "../core/fs-paths.js";
 import { launchChromium } from "../core/browser.js";
 import { fetchTopicDetails, searchPornolab } from "../search/scraper.js";
 import { downloadAndCacheImage } from "../core/images/downloader.js";
-import { filenameToSearchQuery, findVideoFiles, formatFileSize, prepareImagesDirectory, readFileStats } from "./scanner.js";
+import { filenameToSearchQuery, findVideoFiles, formatFileSize, prepareImagesDirectory, readFileStats, validateDownloadedFile } from "./scanner.js";
 
 // size is derived from the file on disk, never from topic resolution or user input.
 function diskSize(filePath: string): string | null {
@@ -66,7 +66,7 @@ async function discoverTopic(
   // and keying on topicUrl would make them collide on the same cached image
   // file on disk.
   const cachedImage = postImage
-    ? await downloadAndCacheImage(postImage, filePath, imagesDir)
+    ? await downloadAndCacheImage(postImage, filePath, imagesDir, signal)
     : null;
 
   return {
@@ -122,12 +122,20 @@ function refreshExistingFileSizes(app: AppContext, emit: SseEmitter): void {
 export async function scanDownloadedFolder(
   app: AppContext, folderPath: string, clean: boolean, emit: SseEmitter, signal?: AbortSignal,
 ): Promise<void> {
+  await queueDownloadedScan(app, (scanSignal) => scanDownloadedFolderNow(app, folderPath, clean, emit, scanSignal), signal);
+}
+
+async function queueDownloadedScan(
+  app: AppContext, run: (signal: AbortSignal) => Promise<void>, externalSignal?: AbortSignal,
+): Promise<void> {
+  const controller = new AbortController();
+  const signal = externalSignal ? AbortSignal.any([controller.signal, externalSignal]) : controller.signal;
+  app.downloadedScanControllers.add(controller);
   const scan = app.downloadedScanQueue.then(() => {
-    signal?.throwIfAborted();
-    return scanDownloadedFolderNow(app, folderPath, clean, emit, signal);
+    signal.throwIfAborted();
+    return run(signal);
   });
   app.downloadedScanQueue = scan.catch(() => {});
-  if (!signal) { await scan; return; }
   let abort: () => void = () => {};
   const cancelled = new Promise<never>((_resolve, reject) => {
     abort = () => reject(signal.reason);
@@ -135,7 +143,10 @@ export async function scanDownloadedFolder(
     if (signal.aborted) abort();
   });
   try { await Promise.race([scan, cancelled]); }
-  finally { signal.removeEventListener("abort", abort); }
+  finally {
+    signal.removeEventListener("abort", abort);
+    app.downloadedScanControllers.delete(controller);
+  }
 }
 
 async function scanDownloadedFolderNow(
@@ -178,6 +189,20 @@ async function scanDownloadedFolderNow(
     return;
   }
 
+  await processDownloadedFiles(app, files, imagesDir, emit, signal);
+
+  emit({
+    phase: "done",
+    message: clean ? `Scan complete — ${files.length} video file(s) processed` : `Refresh complete — ${files.length} new file(s) added`,
+    items: store.getAll(),
+  });
+}
+
+// Use the same matching and fallback behavior for folder scans and single files.
+async function processDownloadedFiles(
+  app: AppContext, files: string[], imagesDir: string, emit: SseEmitter, signal?: AbortSignal,
+): Promise<void> {
+  const store = app.getDownloadedStore();
   for (let index = 0; index < files.length; index++) {
     signal?.throwIfAborted();
     const filePath = files[index]!;
@@ -188,6 +213,7 @@ async function scanDownloadedFolderNow(
     try {
       item = await discoverTopic(app, filePath, imagesDir, emit, signal);
     } catch (error) {
+      signal?.throwIfAborted();
       console.error(`Error processing ${fileName}:`, error);
       item = {
         fileName,
@@ -212,12 +238,21 @@ async function scanDownloadedFolderNow(
       ...item,
     });
   }
+}
 
-  emit({
-    phase: "done",
-    message: clean ? `Scan complete — ${files.length} video file(s) processed` : `Refresh complete — ${files.length} new file(s) added`,
-    items: store.getAll(),
-  });
+export async function addDownloadedFile(app: AppContext, filePath: string, emit: SseEmitter, signal?: AbortSignal): Promise<void> {
+  await queueDownloadedScan(app, async (scanSignal) => {
+    const validation = validateDownloadedFile(filePath, app.loadConfig().downloadedFolder);
+    if (!validation.ok) throw new Error(validation.reason);
+    const store = app.getDownloadedStore();
+    if (store.exists(filePath)) {
+      emit({ phase: "done", message: "File is already in the library", items: store.getAll() });
+      return;
+    }
+    const imagesDir = prepareImagesDirectory(path.dirname(filePath));
+    await processDownloadedFiles(app, [filePath], imagesDir, emit, scanSignal);
+    emit({ phase: "done", message: "File added", items: store.getAll() });
+  }, signal);
 }
 
 export async function fetchTopicTitle(topicUrl: string): Promise<string | null> {

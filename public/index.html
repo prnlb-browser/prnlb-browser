@@ -343,9 +343,11 @@
           <div class="search-row">
             <input type="text" id="folder-path" placeholder="Select folder containing downloaded videos..." style="flex: 1" readonly />
             <button id="btn-select-folder" class="btn btn-primary">📁 Select Folder</button>
+            <button id="btn-add-file" class="btn btn-small" disabled>＋ Add File</button>
             <button id="btn-refresh" class="btn btn-small" disabled>🔄 Refresh</button>
+            <button id="btn-cancel-downloaded-scan" class="btn btn-small btn-danger" hidden disabled>Cancel</button>
           </div>
-          <div class="search-row" style="margin-top: 0.5rem; flex-wrap: wrap; gap: 0.5rem">
+          <div class="search-row downloaded-list-filters">
             <input type="text" id="downloaded-search-input" placeholder="Search file / title / cast / tag..." style="flex: 1; min-width: 200px; max-width: 400px" />
             <label class="filter-toggle">
               <select id="downloaded-filter-actress">
