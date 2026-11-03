@@ -54,6 +54,7 @@ const UI_TRANSLATIONS = {
     "Search": "Поиск",
     "Search...": "Поиск...",
     "Downloaded": "Загруженные",
+    "(size unavailable for {count} file(s))": "(размер недоступен для {count} файл(ов))",
     "Actress": "Актрисы",
     "Credentials": "Учетные данные",
     "Username": "Имя пользователя",

@@ -275,6 +275,17 @@ async function loadAllKnownTags() {
   }
 }
 
+function formatDownloadedListSize(bytes) {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${unit === 0 ? value : value.toFixed(2)} ${units[unit]}`;
+}
+
 function renderDownloadedItems() {
   // Apply client-side actress filter (server handles search + sort).
   const actressMode = downloadedFilterActress ? downloadedFilterActress.value : "";
@@ -287,7 +298,13 @@ function renderDownloadedItems() {
   const totalLabel = downloadedItems.length === visible.length
     ? `${visible.length} file(s)`
     : `${visible.length} of ${downloadedItems.length} file(s)`;
-  downloadedCount.textContent = visible.length ? totalLabel : "";
+  const knownSizes = visible.filter((item) => Number.isFinite(item.fileSizeBytes) && item.fileSizeBytes >= 0);
+  const totalBytes = knownSizes.reduce((sum, item) => sum + item.fileSizeBytes, 0);
+  const unknownSizes = visible.length - knownSizes.length;
+  downloadedCount.textContent = `${totalLabel} — ${formatDownloadedListSize(totalBytes)}`;
+  if (unknownSizes) {
+    downloadedCount.textContent += ` ${t("(size unavailable for {count} file(s))", { count: unknownSizes })}`;
+  }
   if (actressMode === "fav" && visible.length) {
     downloadedCount.textContent += ` — ${t("★ fav actresses")}`;
   } else if (actressMode.startsWith("actress:") && visible.length) {
