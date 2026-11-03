@@ -1024,6 +1024,13 @@ if (downloadedSortDir) {
 
 // LAN controls use a separate endpoint so desktop configuration saves cannot
 // accidentally expose the management API or overwrite sharing credentials.
+function downloadedSharingMessage(message) {
+  const prefix = "Could not start sharing: ";
+  return message.startsWith(prefix)
+    ? t("Could not start sharing: {message}", { message: message.slice(prefix.length) })
+    : t(message);
+}
+
 async function loadDownloadedSharing(save = false) {
   const button = document.getElementById("sharing-save");
   const status = document.getElementById("sharing-status");
@@ -1045,9 +1052,9 @@ async function loadDownloadedSharing(save = false) {
     const addresses = document.getElementById("sharing-addresses");
     addresses.value = data.urls.join("\n");
     addresses.rows = Math.max(1, data.urls.length);
-    showStatus(status, data.error || (data.running ? "Sharing is running." : "Sharing is off."), !!data.error);
+    showStatus(status, downloadedSharingMessage(data.error || (data.running ? "Sharing is running." : "Sharing is off.")), !!data.error);
   } catch (error) {
-    showStatus(status, error.message, true);
+    showStatus(status, downloadedSharingMessage(error.message), true);
   } finally { button.disabled = false; }
 }
 document.getElementById("sharing-save").addEventListener("click", () => loadDownloadedSharing(true));
