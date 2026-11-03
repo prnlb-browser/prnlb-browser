@@ -4,6 +4,7 @@ const ts = require("typescript");
 
 const projectRoot = path.resolve(__dirname, "..");
 const sources = [
+  "src/core/ui/theme.js",
   "src/core/ui/i18n.js",
   "src/core/ui/bootstrap.js",
   "src/core/ui/usage.js",

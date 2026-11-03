@@ -27,7 +27,12 @@ const UI_TRANSLATIONS = {
     "Dismiss": "Убрать",
     "Torrent task started.": "Задача Torrent запущена.",
     "Reconnecting to Torrent tasks…": "Восстановление подключения к задачам Torrent…",
-    "Language, Screen Time, and MCP save automatically. Other Save buttons apply only to their own panel.": "Язык, учет времени и MCP сохраняются автоматически. Остальные кнопки сохранения применяют изменения только в своей панели.",
+    "Language, Theme, Screen Time, and MCP save automatically. Other Save buttons apply only to their own panel.": "Язык, тема, учет времени и MCP сохраняются автоматически. Остальные кнопки сохранения применяют изменения только в своей панели.",
+    "Language and Theme": "Язык и тема",
+    "Interface theme": "Тема интерфейса",
+    "Dark": "Темная",
+    "Light": "Светлая",
+    "Theme changes apply immediately and are saved in this browser.": "Изменения темы применяются сразу и сохраняются в этом браузере.",
     "Changing language saves your choice in this browser and reloads the app. Save other panels first to keep your edits.": "Изменение языка сохраняет выбор в этом браузере и перезагружает приложение. Сначала сохраните остальные панели, чтобы не потерять изменения.",
     "Changes save automatically and apply to subsequent MCP requests. No restart is required.": "Изменения сохраняются автоматически и применяются к последующим запросам MCP. Перезапуск не требуется.",
 

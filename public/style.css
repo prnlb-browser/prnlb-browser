@@ -14,7 +14,50 @@
   --success: #22c55e;
   --error: #ef4444;
   --warning: #f59e0b;
+  --danger-bg: #7f1d1d;
+  --danger-border: #991b1b;
+  --danger-text: #fca5a5;
+  --favorite-bg: #3d3415;
+  --add-bg: #1a3a1a;
+  --add-text: #86efac;
+  --add-border: #22c55e;
+  --add-hover: #22c55e;
+  --success-bg: #14532d;
+  --success-border: #166534;
+  --success-text: #4ade80;
+  --output-bg: #15151d;
+  --output-text: #ddd;
+  --task-error: #ff6b6b;
   --radius: 8px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f5f9;
+  --surface: #ffffff;
+  --surface-hover: #e9ecf5;
+  --border: #cbd0dd;
+  --text: #202431;
+  --text-muted: #596174;
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --success: #15803d;
+  --error: #b91c1c;
+  --warning: #946200;
+  --danger-bg: #fee2e2;
+  --danger-border: #fca5a5;
+  --danger-text: #991b1b;
+  --favorite-bg: #fff4cc;
+  --add-bg: #dcfce7;
+  --add-text: #166534;
+  --add-border: #15803d;
+  --add-hover: #15803d;
+  --success-bg: #dcfce7;
+  --success-border: #86efac;
+  --success-text: #166534;
+  --output-bg: #e9ecf5;
+  --output-text: #202431;
+  --task-error: #b91c1c;
 }
 
 body {
@@ -267,7 +310,7 @@ textarea { resize: vertical; min-height: 5rem; }
 .btn-secondary:hover { background: var(--surface-hover); border-color: var(--text); }
 .btn-small { padding: 0.35rem 0.75rem; font-size: 0.8rem; }
 .btn-large { padding: 0.75rem 2rem; font-size: 1rem; }
-.btn-danger { background: #7f1d1d; border-color: #991b1b; color: #fca5a5; }
+.btn-danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-text); }
 .btn-danger:hover { background: #991b1b; border-color: #b91c1c; color: white; }
 
 .actions {
@@ -468,7 +511,7 @@ textarea { resize: vertical; min-height: 5rem; }
 .result-card:has(.popup-menu.open) { z-index: 70; }
 .result-card--hidden { opacity: 0.45; border-color: var(--warning); }
 .result-card--fav {
-  background: #3d3415 !important;
+  background: var(--favorite-bg) !important;
   border-color: #d4a017;
   box-shadow: 0 0 16px rgba(212, 160, 23, 0.3);
 }
@@ -632,11 +675,11 @@ textarea { resize: vertical; min-height: 5rem; }
 }
 
 .popup-menu-item.danger {
-  color: #fca5a5;
+  color: var(--danger-text);
 }
 
 .popup-menu-item.danger:hover {
-  background: #7f1d1d;
+  background: var(--danger-bg);
 }
 
 .popup-menu-item:disabled {
@@ -924,19 +967,19 @@ textarea { resize: vertical; min-height: 5rem; }
 }
 
 .btn-add {
-  background: #1a3a1a !important;
-  border-color: #22c55e !important;
-  color: #86efac !important;
+  background: var(--add-bg) !important;
+  border-color: var(--add-border) !important;
+  color: var(--add-text) !important;
 }
 .btn-add:hover {
-  background: #22c55e !important;
+  background: var(--add-hover) !important;
   color: white !important;
 }
 
 .btn-success {
-  background: #14532d !important;
-  border-color: #166534 !important;
-  color: #4ade80 !important;
+  background: var(--success-bg) !important;
+  border-color: var(--success-border) !important;
+  color: var(--success-text) !important;
   cursor: default !important;
 }
 
@@ -1394,8 +1437,8 @@ textarea { resize: vertical; min-height: 5rem; }
 .torrent-task { margin-top: 12px; padding: 14px; border: 1px solid var(--border, #444); border-radius: 8px; overflow-wrap: anywhere; }
 .torrent-task-controls { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
 .torrent-task-status { margin-top: 6px; }
-.torrent-task-error { color: #ff6b6b; white-space: pre-wrap; }
-.torrent-task-output { max-height: 260px; overflow: auto; white-space: pre-wrap; background: #15151d; color: #ddd; padding: 10px; border-radius: 6px; }
+.torrent-task-error { color: var(--task-error); white-space: pre-wrap; }
+.torrent-task-output { max-height: 260px; overflow: auto; white-space: pre-wrap; background: var(--output-bg); color: var(--output-text); padding: 10px; border-radius: 6px; }
 .torrent-task summary { cursor: pointer; }
 
 .torrent-task.is-active .torrent-task-status::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 8px; border: 2px solid #888; border-top-color: transparent; border-radius: 50%; animation: torrent-spin 0.8s linear infinite; }

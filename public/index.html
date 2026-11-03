@@ -27,9 +27,9 @@
 
     <!-- Config Tab -->
     <section id="tab-config" class="tab-content active">
-      <p class="card-description">Language, Screen Time, and MCP save automatically. Other Save buttons apply only to their own panel.</p>
+      <p class="card-description">Language, Theme, Screen Time, and MCP save automatically. Other Save buttons apply only to their own panel.</p>
       <div class="card">
-        <h2>Language</h2>
+        <h2>Language and Theme</h2>
         <p class="card-description">Changing language saves your choice in this browser and reloads the app. Save other panels first to keep your edits.</p>
         <div class="form-row">
           <label for="cfg-language">Interface language</label>
@@ -38,6 +38,14 @@
             <option value="ru">Русский</option>
           </select>
         </div>
+        <div class="form-row">
+          <label for="cfg-theme">Interface theme</label>
+          <select id="cfg-theme">
+            <option value="dark">Dark</option>
+            <option value="light">Light</option>
+          </select>
+        </div>
+        <p class="card-description">Theme changes apply immediately and are saved in this browser.</p>
       </div>
       <div class="card">
         <h2>Credentials</h2>
