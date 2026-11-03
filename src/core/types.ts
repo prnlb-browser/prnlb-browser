@@ -101,6 +101,7 @@ export interface ActressGroup {
 }
 
 export interface DownloadedItem {
+  kind?: "file" | "pack";
   id: number;
   fileName: string;
   filePath: string;

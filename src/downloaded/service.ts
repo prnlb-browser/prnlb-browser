@@ -1,3 +1,4 @@
+import { getPackFiles } from "./pack.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { CrawlProgress, DownloadedItem } from "../core/types.js";
@@ -7,7 +8,7 @@ import { isMissingPathError } from "../core/fs-paths.js";
 import { launchChromium } from "../core/browser.js";
 import { fetchTopicDetails, searchPornolab } from "../search/scraper.js";
 import { downloadAndCacheImage } from "../core/images/downloader.js";
-import { filenameToSearchQuery, findVideoFiles, formatFileSize, prepareImagesDirectory, readFileStats, validateDownloadedFile } from "./scanner.js";
+import { filenameToSearchQuery, findVideoFiles, formatFileSize, prepareImagesDirectory, readFileStats, validateDownloadedFile, validateDownloadedPack, isInsidePack } from "./scanner.js";
 
 // size is derived from the file on disk, never from topic resolution or user input.
 function diskSize(filePath: string): string | null {
@@ -104,7 +105,7 @@ function refreshExistingFileSizes(app: AppContext, emit: SseEmitter): void {
       removed++;
       continue;
     }
-    const size = formatFileSize(stat.size);
+    const size = diskSize(item.filePath);
     if (size !== item.size) {
       store.updateItem(item.id, { size });
       refreshed++;
@@ -166,8 +167,8 @@ async function scanDownloadedFolderNow(
   }
   const store = app.getDownloadedStore();
   if (clean) {
-    store.clearAll();
-    emit({ phase: "purge", message: "Purged old downloaded data" });
+    store.clearStandaloneItems();
+    emit({ phase: "purge", message: "Purged old standalone downloaded data; preserved packs" });
   } else {
     refreshExistingFileSizes(app, emit);
   }
@@ -177,10 +178,12 @@ async function scanDownloadedFolderNow(
     return;
   }
 
-  const imagesDir = prepareImagesDirectory(folderPath, clean);
+  const packs = store.getAll().filter((item) => item.kind === "pack");
+  // Pack previews and topic mappings can share this cache with standalone files.
+  const imagesDir = prepareImagesDirectory(folderPath, clean && packs.length === 0);
   if (clean) emit({ phase: "imagesFolder", message: "Created .images folder" });
 
-  const allFiles = findVideoFiles(folderPath);
+  const allFiles = findVideoFiles(folderPath, packs.map((pack) => pack.filePath));
   const files = clean ? allFiles : allFiles.filter((filePath) => !store.exists(filePath));
   emit({ phase: "scan", message: `Found ${files.length} ${clean ? "video" : "new video"} file(s)` });
 
@@ -200,22 +203,16 @@ async function scanDownloadedFolderNow(
 
 // Use the same matching and fallback behavior for folder scans and single files.
 async function processDownloadedFiles(
-  app: AppContext, files: string[], imagesDir: string, emit: SseEmitter, signal?: AbortSignal,
+  app: AppContext, files: string[], imagesDir: string, emit: SseEmitter, signal?: AbortSignal, searchTopic = true,
 ): Promise<void> {
   const store = app.getDownloadedStore();
   for (let index = 0; index < files.length; index++) {
     signal?.throwIfAborted();
     const filePath = files[index]!;
     const fileName = path.basename(filePath);
-    emit({ phase: "processing", message: `Searching for "${fileName}"...`, current: index + 1, total: files.length });
+    emit({ phase: "processing", message: searchTopic ? `Searching for "${fileName}"...` : `Adding "${fileName}"...`, current: index + 1, total: files.length });
 
-    let item: Omit<DownloadedItem, "id" | "createdAt">;
-    try {
-      item = await discoverTopic(app, filePath, imagesDir, emit, signal);
-    } catch (error) {
-      signal?.throwIfAborted();
-      console.error(`Error processing ${fileName}:`, error);
-      item = {
+    let item: Omit<DownloadedItem, "id" | "createdAt"> = {
         fileName,
         filePath,
         title: null,
@@ -226,13 +223,19 @@ async function processDownloadedFiles(
         productionDate: null,
         duration: null,
         size: diskSize(filePath),
-      };
+    };
+    if (searchTopic) {
+      try { item = await discoverTopic(app, filePath, imagesDir, emit, signal); }
+      catch (error) {
+        signal?.throwIfAborted();
+        console.error(`Error processing ${fileName}:`, error);
+      }
     }
     signal?.throwIfAborted();
     store.insert(item);
     emit({
       phase: "itemDone",
-      message: item.title ? `Found: ${item.title}` : `No match found for "${fileName}"`,
+      message: item.title ? `Found: ${item.title}` : searchTopic ? `No match found for "${fileName}"` : `Added "${fileName}"`,
       current: index + 1,
       total: files.length,
       ...item,
@@ -240,18 +243,67 @@ async function processDownloadedFiles(
   }
 }
 
-export async function addDownloadedFile(app: AppContext, filePath: string, emit: SseEmitter, signal?: AbortSignal): Promise<void> {
+export async function addDownloadedFile(app: AppContext, filePath: string, emit: SseEmitter, signal?: AbortSignal, searchTopic = true): Promise<void> {
   await queueDownloadedScan(app, async (scanSignal) => {
     const validation = validateDownloadedFile(filePath, app.loadConfig().downloadedFolder);
     if (!validation.ok) throw new Error(validation.reason);
     const store = app.getDownloadedStore();
-    if (store.exists(filePath)) {
+    if (store.exists(filePath) || store.getAll().some((item) => item.kind === "pack" && isInsidePack(filePath, item.filePath))) {
       emit({ phase: "done", message: "File is already in the library", items: store.getAll() });
       return;
     }
     const imagesDir = prepareImagesDirectory(path.dirname(filePath));
-    await processDownloadedFiles(app, [filePath], imagesDir, emit, scanSignal);
+    await processDownloadedFiles(app, [filePath], imagesDir, emit, scanSignal, searchTopic);
     emit({ phase: "done", message: "File added", items: store.getAll() });
+  }, signal);
+}
+
+export async function addDownloadedPack(
+  app: AppContext, folderPath: string, emit: SseEmitter, signal?: AbortSignal, searchTopic = true,
+): Promise<void> {
+  await queueDownloadedScan(app, async (scanSignal) => {
+    const validation = validateDownloadedPack(folderPath, app.loadConfig().downloadedFolder);
+    if (!validation.ok) throw new Error(validation.reason);
+    const store = app.getDownloadedStore();
+    if (store.exists(folderPath)) {
+      emit({ phase: "done", message: "Pack is already in the library", items: store.getAll() });
+      return;
+    }
+    if (store.getAll().some((item) => item.kind === "pack" &&
+      (isInsidePack(folderPath, item.filePath) || isInsidePack(item.filePath, folderPath)))) {
+      throw new Error("Pack overlaps an existing pack");
+    }
+    const imagesDir = prepareImagesDirectory(path.dirname(folderPath));
+    let item: Omit<DownloadedItem, "id" | "createdAt"> = {
+      filePath: folderPath, fileName: path.basename(folderPath), kind: "pack", title: null,
+      topicUrl: null, postImage: null, cachedImage: null, starring: null,
+      productionDate: null, duration: null, size: diskSize(folderPath),
+    };
+    if (searchTopic) {
+      emit({ phase: "processing", message: `Searching for "${item.fileName}"...` });
+      try { item = { ...await discoverTopic(app, folderPath, imagesDir, emit, scanSignal), kind: "pack" }; }
+      catch { scanSignal.throwIfAborted(); }
+    }
+    scanSignal.throwIfAborted();
+    store.insert(item);
+    for (const child of store.getAll()) {
+      if (isInsidePack(child.filePath, folderPath)) store.deleteById(child.id);
+    }
+    const saved = store.getAll().find((entry) => entry.filePath === folderPath)!;
+    await prepareDownloadedPack(app, saved, emit, scanSignal);
+    emit({ phase: "done", message: "Pack added", items: store.getAll() });
+  }, signal);
+}
+
+export async function prepareDownloadedPack(
+  app: AppContext, item: DownloadedItem, emit: SseEmitter, signal?: AbortSignal,
+): Promise<void> {
+  if (item.kind !== "pack") return;
+  let prepared = 0;
+  emit({ phase: "processing", message: "Resolving and saving pack file previews…" });
+  await getPackFiles(app.getDownloadedStore(), item, (file) => {
+    if (!file.preparedKey) return;
+    emit({ phase: "processing", message: `Prepared: ${file.name}`, current: ++prepared });
   }, signal);
 }
 
@@ -321,6 +373,7 @@ export async function refreshDownloadedItem(
     }
 
     store.updateItem(item.id, update);
+    await prepareDownloadedPack(app, store.getById(item.id)!, emit);
     emit({
       phase: "done",
       message: "Details refreshed",
@@ -350,5 +403,6 @@ export async function refreshDownloadedItem(
     discovered.duration,
     discovered.size,
   );
+  await prepareDownloadedPack(app, store.getById(item.id)!, emit);
   emit({ phase: "done", message: `Found: ${discovered.title}`, ...discovered });
 }

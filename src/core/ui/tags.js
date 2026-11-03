@@ -229,6 +229,7 @@ const TAG_COLOR_PRESETS = [
 //   persist     — async (nextTags) => updatedTags|null — should PATCH the
 //                 server and return the server's canonical tag list, or null
 //                 on failure (the modal will leave the UI untouched then).
+//   host        — optional containing dialog for use inside a native modal
 //   onSaved     — (updatedTags) => void — update the caller's in-memory
 //                 cache and the item's card in the DOM.
 const TagModal = (() => {
@@ -249,6 +250,7 @@ const TagModal = (() => {
   const colorClearBtn = document.getElementById("add-tag-color-clear");
   const colorPreviewEl = document.getElementById("add-tag-color-preview");
 
+  const modalHome = modal.parentNode;
   let target = null;
   let selectedColor = null;
 
@@ -350,6 +352,8 @@ const TagModal = (() => {
 
   function open(newTarget) {
     target = newTarget;
+    if (target.host) target.host.appendChild(modal);
+    else if (modalHome && modal.parentNode !== modalHome) modalHome.appendChild(modal);
     idInput.value = String(target.key);
     input.value = "";
     statusEl.textContent = "";
@@ -363,6 +367,7 @@ const TagModal = (() => {
 
   function close() {
     modal.hidden = true;
+    if (modalHome && modal.parentNode !== modalHome) modalHome.appendChild(modal);
     target = null;
     input.value = "";
     suggestionsWrap.hidden = true;

@@ -1,3 +1,4 @@
+import { saveDownloadedImageData } from "./images.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { ServerResponse } from "node:http";
@@ -5,9 +6,10 @@ import type { RouteHandler } from "../core/server/router.js";
 import { json, readJson, startSse, type SseEmitter } from "../core/server/http.js";
 import { fetchTopicDetails } from "../search/scraper.js";
 import { downloadAndCacheImage } from "../core/images/downloader.js";
-import { enrichItemsWithFileStats, prepareImagesDirectory, validateDownloadedFile } from "./scanner.js";
-import { addDownloadedFile, fetchTopicTitle, refreshDownloadedItem, scanDownloadedFolder } from "./service.js";
+import { enrichItemsWithFileStats, formatFileSize, prepareImagesDirectory, validateDownloadedFile, validateDownloadedPack } from "./scanner.js";
+import { addDownloadedPack, addDownloadedFile, fetchTopicTitle, refreshDownloadedItem, prepareDownloadedPack, scanDownloadedFolder } from "./service.js";
 import type { DownloadedItem } from "../core/types.js";
+import { getPackFiles, editPackScreenshot, parsePackDuration } from "./pack.js";
 import { getKnownTags } from "../core/known-tags.js";
 import { validateFolderPath } from "../core/fs-paths.js";
 
@@ -185,13 +187,77 @@ export const handleDownloadedRoutes: RouteHandler = async ({ req, res, url, meth
   }
 
   if (url.pathname === "/api/downloaded/add-file" && method === "POST") {
-    const { filePath } = await readJson<{ filePath?: unknown }>(req);
+    const { filePath, searchTopic } = await readJson<{ filePath?: unknown; searchTopic?: boolean }>(req);
     const validation = validateDownloadedFile(filePath, app.loadConfig().downloadedFolder);
     if (!validation.ok) {
       json(res, { error: validation.reason }, 400);
       return true;
     }
-    await streamDownloadedScan(res, (emit, signal) => addDownloadedFile(app, validation.absolutePath, emit, signal));
+    await streamDownloadedScan(res, (emit, signal) => addDownloadedFile(app, validation.absolutePath, emit, signal, searchTopic !== false));
+    return true;
+  }
+
+  if (url.pathname === "/api/downloaded/add-pack" && method === "POST") {
+    const { folderPath, searchTopic } = await readJson<{ folderPath?: unknown; searchTopic?: boolean }>(req);
+    const validation = validateDownloadedPack(folderPath, app.loadConfig().downloadedFolder);
+    if (!validation.ok) { json(res, { error: validation.reason }, 400); return true; }
+    await streamDownloadedScan(res, (emit, signal) => addDownloadedPack(app, validation.absolutePath, emit, signal, searchTopic !== false));
+    return true;
+  }
+
+  if (url.pathname === "/api/downloaded/pack-files" && method === "GET") {
+    const item = store.getById(Number(url.searchParams.get("id")));
+    if (!item || item.kind !== "pack") { json(res, { error: "Pack not found" }, 404); return true; }
+    if (url.searchParams.get("stream") === "1") {
+      await streamDownloadedScan(res, async (emit, signal) => {
+        await getPackFiles(store, item, (file) => emit({ phase: "file", file }), signal);
+        emit({ phase: "done" });
+      });
+    } else {
+      try { json(res, { files: await getPackFiles(store, item) }); }
+      catch (error) { json(res, { error: error instanceof Error ? error.message : "Unable to read pack" }, 400); }
+    }
+    return true;
+  }
+
+  if (url.pathname === "/api/downloaded/pack-file" && (method === "PATCH" || method === "DELETE")) {
+    const body = await readJson<{ packId?: number; fileId?: number; hidden?: unknown; tags?: unknown;
+      screenshotUrl?: unknown; imageData?: unknown; resetScreenshot?: unknown; removeScreenshot?: unknown; duration?: unknown }>(req);
+    const pack = store.getById(Number(body.packId));
+    const file = store.getPackFile(Number(body.fileId));
+    if (!pack || pack.kind !== "pack" || !file || file.packId !== pack.id) {
+      json(res, { error: "Pack file not found" }, 404); return true;
+    }
+    try {
+      // Resolve through the tracked parent, and reject symlinks escaping the pack.
+      const relative = path.relative(fs.realpathSync(pack.filePath), fs.realpathSync(file.filePath));
+      if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+        json(res, { error: "File is outside its pack folder" }, 400); return true;
+      }
+      if (method === "DELETE") {
+        fs.unlinkSync(file.filePath);
+        store.deletePackFile(file.id);
+        if (file.cachedImage) {
+          try { fs.unlinkSync(path.join(path.dirname(pack.filePath), ".images", file.cachedImage)); } catch {}
+        }
+        const bytes = store.getPackFiles(pack.id).reduce((sum, entry) => sum + entry.sizeBytes, 0);
+        store.updateItem(pack.id, { size: formatFileSize(bytes) });
+        json(res, { deleted: true, fileId: file.id }); return true;
+      }
+      if ("hidden" in body && typeof body.hidden !== "boolean") throw new Error("hidden must be a boolean");
+      if ("tags" in body && !Array.isArray(body.tags)) throw new Error("tags must be an array");
+      const duration = "duration" in body ? parsePackDuration(body.duration) : {};
+      let screenshot = {};
+      if ("imageData" in body || "screenshotUrl" in body) screenshot = await editPackScreenshot(pack, file, body);
+      store.updatePackFile(file.id, { ...screenshot, ...duration,
+        ...("hidden" in body ? { hidden: body.hidden ? 1 : 0 } : {}),
+        ...("tags" in body ? { tags: body.tags } : {}),
+        ...(body.removeScreenshot === true ? { imageOverride: 1, cachedImage: null, screenshotUrl: null } : {}),
+        ...(body.resetScreenshot === true ? { imageOverride: 0, cachedImage: null, preparedKey: null, screenshotUrl: null } : {}),
+      });
+      if (body.resetScreenshot === true) await getPackFiles(store, pack, undefined, undefined, file.filePath);
+      json(res, { file: store.getPackFile(file.id) });
+    } catch (error) { json(res, { error: error instanceof Error ? error.message : "Unable to update pack file" }, 400); }
     return true;
   }
 
@@ -234,7 +300,13 @@ export const handleDownloadedRoutes: RouteHandler = async ({ req, res, url, meth
       return true;
     }
     if (deleteFile && item.filePath && fs.existsSync(item.filePath)) {
-      try { fs.unlinkSync(item.filePath); } catch {}
+      try {
+        if (item.kind === "pack") fs.rmSync(item.filePath, { recursive: true });
+        else fs.unlinkSync(item.filePath);
+      } catch (error) {
+        json(res, { error: error instanceof Error ? error.message : "Unable to delete item" }, 400);
+        return true;
+      }
     }
     if (deleteFile && item.cachedImage) {
       const imagePath = path.join(path.dirname(item.filePath), ".images", item.cachedImage);
@@ -298,6 +370,7 @@ export const handleDownloadedRoutes: RouteHandler = async ({ req, res, url, meth
         details.duration,
         item.size,
       );
+      await prepareDownloadedPack(app, store.getById(id)!, emit);
       emit({
         phase: "done",
         message: "Topic URL set",
@@ -325,6 +398,7 @@ export const handleDownloadedRoutes: RouteHandler = async ({ req, res, url, meth
       title?: string | null;
       topicUrl?: string | null;
       postImageUrl?: string | null;
+      imageData?: unknown;
       starring?: string | null;
       productionDate?: string | null;
       duration?: string | null;
@@ -383,7 +457,11 @@ export const handleDownloadedRoutes: RouteHandler = async ({ req, res, url, meth
         }
       }
 
-      if ("postImageUrl" in body) {
+      if ("imageData" in body) {
+        const imagesDir = prepareImagesDirectory(path.dirname(item.filePath));
+        fields.cachedImage = saveDownloadedImageData(body.imageData, imagesDir, `downloaded:${id}:${Date.now()}:${Math.random()}`);
+        fields.postImage = null;
+      } else if ("postImageUrl" in body) {
         const rawUrl = body.postImageUrl?.trim() ? body.postImageUrl.trim() : null;
         if (rawUrl) {
           const imagesDir = prepareImagesDirectory(path.dirname(item.filePath));
@@ -407,6 +485,7 @@ export const handleDownloadedRoutes: RouteHandler = async ({ req, res, url, meth
 
       store.updateItem(id, fields);
       const updated = store.getById(id);
+      if (updated && "topicUrl" in fields) await prepareDownloadedPack(app, updated, emit);
       emit({ phase: "done", message: "Item updated", item: updated });
     } catch (error) {
       emit({ phase: "error", message: (error as Error).message });
@@ -451,7 +530,7 @@ export const handleDownloadedRoutes: RouteHandler = async ({ req, res, url, meth
     const cfgValidation = validateFolderPath(cfgFolder);
     if (cfgValidation.ok) candidates.push(path.join(cfgValidation.absolutePath, ".images", filename));
     for (const item of store.getAll()) {
-      if (item.cachedImage === filename) {
+      if (item.cachedImage === filename || item.kind === "pack" && store.getPackFiles(item.id).some((file) => file.cachedImage === filename)) {
         candidates.push(path.join(path.dirname(item.filePath), ".images", filename));
       }
     }

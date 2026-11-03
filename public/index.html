@@ -344,6 +344,7 @@
             <input type="text" id="folder-path" placeholder="Select folder containing downloaded videos..." style="flex: 1" readonly />
             <button id="btn-select-folder" class="btn btn-primary">📁 Select Folder</button>
             <button id="btn-add-file" class="btn btn-small" disabled>＋ Add File</button>
+            <button id="btn-add-pack" class="btn btn-small" disabled>＋ Add pack folder</button>
             <button id="btn-refresh" class="btn btn-small" disabled>🔄 Refresh</button>
             <button id="btn-cancel-downloaded-scan" class="btn btn-small btn-danger" hidden disabled>Cancel</button>
           </div>
@@ -432,8 +433,10 @@
               <label>Post image URL</label>
               <input type="text" id="edit-post-image-url" placeholder="https://i123.fastpic.org/big/...jpg" />
             </div>
-            <div style="display:flex;gap:0.5rem;margin-top:0.5rem;align-items:center">
+            <div style="display:flex;gap:0.5rem;margin-top:0.5rem;align-items:center;flex-wrap:wrap">
               <button class="btn btn-small" id="edit-apply-post-image" type="button">⬇ Download / Resolve</button>
+              <button class="btn btn-small" id="edit-choose-post-image" type="button">📂 Choose file</button>
+              <input id="edit-post-image-upload" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
               <button class="btn btn-small btn-danger" id="edit-clear-post-image" type="button">Remove image</button>
               <span id="edit-post-image-status" class="status-msg"></span>
             </div>
@@ -601,7 +604,7 @@
               <label>Picture URL</label>
               <input type="text" id="actress-image-url" placeholder="https://i123.fastpic.org/big/...jpg" />
             </div>
-            <div style="display:flex;gap:0.5rem;margin-top:0.5rem;align-items:center">
+            <div style="display:flex;gap:0.5rem;margin-top:0.5rem;align-items:center;flex-wrap:wrap">
               <button class="btn btn-small" id="actress-apply-image" type="button">⬇ Download / Resolve</button>
               <button class="btn btn-small btn-danger" id="actress-clear-image" type="button">Remove image</button>
               <span id="actress-image-status" class="status-msg"></span>
@@ -706,6 +709,42 @@
     </div>
   </div>
 
+  <dialog id="downloaded-pack-dialog" aria-labelledby="downloaded-pack-title">
+    <div class="modal-header"><span class="modal-title" id="downloaded-pack-title">Play list</span><button id="downloaded-pack-close" class="btn btn-small modal-close-btn" aria-label="Close playlist">✕</button></div>
+    <div class="actions pack-filters">
+      <input id="pack-search" type="text" placeholder="Search..." aria-label="Search pack files" style="flex:1;max-width:400px">
+      <button id="pack-refresh" class="btn btn-small">🔄 Refresh</button>
+      <label class="filter-toggle"><select id="pack-visibility" aria-label="Visibility"><option value="exclude">Exclude hidden</option><option value="all">Show all</option></select></label>
+      <label class="filter-toggle" id="pack-tags-wrap"><select id="pack-filter-tags" class="tag-filter-select" multiple size="1" title="Hold Ctrl/Cmd to select multiple tags" aria-label="Filter pack files by tags"><option value="">All tags</option></select></label>
+      <button id="pack-clear-tags" class="btn btn-small" hidden>✕ Clear tags</button>
+      <label class="filter-toggle"><select id="pack-sort" aria-label="Sort by"><option value="name">File name</option><option value="sizeBytes">File size</option><option value="durationSeconds">Duration</option><option value="resolution">Resolution</option><option value="mtimeMs">File modified date</option></select></label>
+      <label class="filter-toggle"><select id="pack-direction" aria-label="Sort direction"><option value="desc">DESC</option><option value="asc" selected>ASC</option></select></label>
+      <span id="pack-file-summary" class="status-msg" aria-live="polite"></span>
+    </div>
+    <p id="pack-file-status" role="status"></p>
+    <div id="downloaded-pack-files" class="results-grid"></div>
+  </dialog>
+  <dialog id="pack-file-edit-dialog" aria-labelledby="pack-file-edit-title">
+    <form id="pack-file-edit-form" class="modal-content">
+      <div class="modal-header"><span id="pack-file-edit-title" class="modal-title">✏️ Edit Downloaded File</span><button id="pack-file-edit-close" class="btn btn-small modal-close-btn" type="button" aria-label="Close editor">✕</button></div>
+      <div class="modal-body">
+        <div class="form-row"><label for="pack-file-edit-name">File</label><input id="pack-file-edit-name" type="text" disabled></div>
+        <div class="pack-edit-image-row">
+          <div class="pack-edit-image-wrap"><span id="pack-file-edit-placeholder">🎬</span><img id="pack-file-edit-preview" alt="Current screenshot" hidden></div>
+          <div class="pack-edit-image-controls">
+            <div class="form-row"><label for="pack-file-edit-url">Post image URL</label><input id="pack-file-edit-url" type="text" placeholder="https://i123.fastpic.org/big/...jpg"></div>
+            <div class="pack-edit-image-actions"><button id="pack-file-edit-apply" class="btn btn-small" type="button">⬇ Download / Resolve</button><button id="pack-file-edit-choose" class="btn btn-small" type="button">📂 Choose file</button><input id="pack-file-edit-upload" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden><button id="pack-file-edit-remove" class="btn btn-small btn-danger" type="button">Remove image</button></div>
+            <span id="pack-file-edit-status" class="status-msg" role="status"></span>
+          </div>
+        </div>
+        <div class="form-row"><label for="pack-file-edit-duration">Duration</label><input id="pack-file-edit-duration" type="text" placeholder="HH:MM:SS"></div>
+        <div class="form-row"><label for="pack-file-edit-size">Size</label><input id="pack-file-edit-size" type="text" disabled></div>
+      </div>
+      <div class="modal-footer pack-edit-footer"><button id="pack-file-edit-cancel" class="btn btn-small" type="button">Cancel</button><button id="pack-file-edit-save" class="btn btn-primary" type="submit">💾 Save</button></div>
+    </form>
+  </dialog>
+  <div id="pack-image-hover" popover="manual"><img alt="Screenshot preview"></div>
   <script src="/app.js"></script>
+
 </body>
 </html>

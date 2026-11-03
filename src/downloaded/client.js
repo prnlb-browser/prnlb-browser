@@ -2,6 +2,7 @@
 
 const folderPathInput = document.getElementById("folder-path");
 const btnSelectFolder = document.getElementById("btn-select-folder");
+const btnAddPack = document.getElementById("btn-add-pack");
 const btnAddFile = document.getElementById("btn-add-file");
 const btnCancelDownloadedScan = document.getElementById("btn-cancel-downloaded-scan");
 const btnRefresh = document.getElementById("btn-refresh");
@@ -52,6 +53,7 @@ async function loadSavedFolder() {
       currentFolder = folderPath;
       btnRefresh.disabled = isScanning;
       btnAddFile.disabled = isScanning;
+      btnAddPack.disabled = isScanning;
     }
     // Restore the saved library and filters.
     loadAllKnownTags();
@@ -72,7 +74,7 @@ btnSelectFolder.addEventListener("click", async () => {
   if (!folder) return;
 
   // Confirm
-  if (!confirm(t('Scan folder "{folder}"?\n\nThis will purge existing downloaded data and search pornolab for each video file.', { folder }))) return;
+  if (!confirm(t('Scan folder "{folder}"?\n\nThis will purge existing standalone downloaded data and search pornolab for each video file. Existing packs will be skipped.', { folder }))) return;
 
   currentFolder = folder;
   folderPathInput.value = folder;
@@ -84,6 +86,7 @@ btnSelectFolder.addEventListener("click", async () => {
   });
   btnRefresh.disabled = false;
   btnAddFile.disabled = false;
+  btnAddPack.disabled = false;
 
   await scanFolder(folder, "scan-folder");
 });
@@ -100,10 +103,19 @@ btnAddFile.addEventListener("click", async () => {
     const filePath = isElectron() && window.electronAPI.selectVideoFile
       ? await window.electronAPI.selectVideoFile(currentFolder)
       : prompt(t("Enter video file path:"));
-    if (filePath) await scanFolder(filePath, "add-file");
+    if (filePath) await scanFolder(filePath, "add-file", confirm(t("Automatically search Pornolab for the corresponding topic?")));
   } catch (error) {
     showStatus(downloadedStatus, `Error: ${error.message}`, true);
   }
+});
+
+btnAddPack.addEventListener("click", async () => {
+  if (isScanning || !currentFolder) return;
+  try {
+    const folder = isElectron() && window.electronAPI.selectFolder
+      ? await window.electronAPI.selectFolder() : prompt(t("Enter pack folder path:"));
+    if (folder) await scanFolder(folder, "add-pack", confirm(t("Automatically search Pornolab for the corresponding topic?")));
+  } catch (error) { showStatus(downloadedStatus, `Error: ${error.message}`, true); }
 });
 
 btnCancelDownloadedScan.addEventListener("click", cancelDownloadedScan);
@@ -126,6 +138,7 @@ function beginDownloadedScan(mode) {
   isScanning = true;
   btnSelectFolder.disabled = true;
   btnAddFile.disabled = true;
+  btnAddPack.disabled = true;
   btnRefresh.disabled = true;
   btnCancelDownloadedScan.hidden = false;
   btnCancelDownloadedScan.disabled = false;
@@ -184,6 +197,7 @@ function endDownloadedScan() {
   downloadedAutomaticScanId = null;
   btnSelectFolder.disabled = false;
   btnAddFile.disabled = !currentFolder;
+  btnAddPack.disabled = !currentFolder;
   btnRefresh.disabled = !currentFolder;
   btnCancelDownloadedScan.hidden = true;
   btnCancelDownloadedScan.disabled = true;
@@ -224,7 +238,7 @@ function syncTorrentDownloadedRefreshes(tasks) {
   }
 }
 
-async function scanFolder(folderPath, mode) {
+async function scanFolder(folderPath, mode, searchTopic = true) {
   if (isScanning) return;
   beginDownloadedScan(mode);
 
@@ -234,7 +248,7 @@ async function scanFolder(folderPath, mode) {
     const res = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(mode === "add-file" ? { filePath: folderPath } : { folderPath }),
+      body: JSON.stringify(mode === "add-file" ? { filePath: folderPath, searchTopic } : { folderPath, searchTopic }),
     });
 
     if (!res.ok) {
@@ -415,10 +429,10 @@ function renderDownloadedItems() {
                 <button class="popup-menu-item" data-action="refresh-item">🔄 Refresh details</button>
                 <button class="popup-menu-item" data-action="edit">✏️ Edit</button>
                 <button class="popup-menu-item danger" data-action="delete-record">🗑 Delete DB record</button>
-                <button class="popup-menu-item danger" data-action="delete">🗑 Delete File</button>
+                <button class="popup-menu-item danger" data-action="delete">🗑 ${item.kind === "pack" ? "Delete Pack Folder" : "Delete File"}</button>
               </div>
             </div>
-            <button class="btn btn-small" data-action="play">▶ Play</button>
+            <button class="btn btn-small" data-action="play">▶ ${item.kind === "pack" ? "Play list" : "Play"}</button>
             <button class="btn btn-small" data-action="screens" ${item.topicUrl ? "" : 'style="display:none"'}>🖼 Screens</button>
             <button class="btn btn-small" data-action="show-in-finder">📂 Show in Finder</button>
           </div>
@@ -513,7 +527,9 @@ downloadedContainer.addEventListener("click", async (e) => {
     const recordOnly = deleteBtn.dataset.action === "delete-record";
     if (!confirm(t(recordOnly
       ? "Delete this database record? The file will stay on disk and be added again on the next refresh."
-      : "Delete this downloaded file and its database entry?"))) return;
+      : downloadedItems.find((item) => item.id === id)?.kind === "pack"
+        ? "Delete this pack folder, all its contents, and its database entry?"
+        : "Delete this downloaded file and its database entry?"))) return;
 
     try {
       const res = await fetch(`/api/downloaded/${recordOnly ? "record" : "item"}?id=${id}`, { method: "DELETE" });
@@ -540,6 +556,8 @@ downloadedContainer.addEventListener("click", async (e) => {
   if (playBtn) {
     const card = playBtn.closest(".result-card");
     const filePath = card.dataset.filePath;
+    const item = downloadedItems.find((entry) => entry.filePath === filePath);
+    if (item?.kind === "pack") { await openDownloadedPack(item); return; }
     if (isElectron() && window.electronAPI.openPath) {
       await window.electronAPI.openPath(filePath);
     } else {
@@ -669,6 +687,7 @@ function openEditModal(card) {
   editSizeInput.value = editItem.size;
   editCommentsInput.value = editItem.comments;
   editPostImageUrlInput.value = "";
+  document.getElementById("edit-post-image-upload").value = "";
 
   const src = buildEditPostImageSrc(editItem.cachedImage);
   if (src) {
@@ -755,6 +774,42 @@ editApplyPostImage.addEventListener("click", async () => {
   }
 });
 
+async function readDownloadedImageFile(file) {
+  if (file.size > 15 * 1024 * 1024) throw new Error("Select an image up to 15 MB");
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+document.getElementById("edit-choose-post-image").addEventListener("click", () => document.getElementById("edit-post-image-upload").click());
+document.getElementById("edit-post-image-upload").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  if (!editItem || !file) return;
+  const itemId = editItem.id;
+  const choose = document.getElementById("edit-choose-post-image");
+  choose.disabled = editApplyPostImage.disabled = editClearPostImage.disabled = true;
+  editPostImageStatus.textContent = t("Saving...");
+  try {
+    const imageData = await readDownloadedImageFile(file);
+    const response = await fetch("/api/downloaded/item", {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: itemId, imageData }),
+    });
+    if (!response.ok) throw new Error(`Request failed (${response.status})`);
+    await streamEditSse(response, null, null);
+    await loadDownloadedItems();
+    if (editItem?.id !== itemId) return;
+    const card = downloadedContainer.querySelector(`.result-card[data-id="${itemId}"]`);
+    editItem.cachedImage = card?.dataset.cachedImage || "";
+    editItem.postImage = ""; editPostImageUrlInput.value = "";
+    editPostImageImg.src = buildEditPostImageSrc(editItem.cachedImage);
+    editPostImageImg.style.display = editItem.cachedImage ? "block" : "none";
+    editPostImagePlaceholder.style.display = editItem.cachedImage ? "none" : "block";
+    editPostImageStatus.textContent = t("✅ Image updated"); editPostImageStatus.className = "status-msg success";
+  } catch (error) { editPostImageStatus.textContent = error.message; editPostImageStatus.className = "status-msg error"; }
+  finally { choose.disabled = editApplyPostImage.disabled = editClearPostImage.disabled = false; event.target.value = ""; }
+});
+
 editClearPostImage.addEventListener("click", async () => {
   if (!editItem) return;
   editPostImageUrlInput.value = "";
@@ -828,6 +883,7 @@ async function streamEditSse(res, applyBtn, clearBtn) {
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let streamError = null;
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -852,6 +908,7 @@ async function streamEditSse(res, applyBtn, clearBtn) {
     loadDownloadedItems();
     return true;
   } else if (data.phase === "error") {
+          streamError = data.message || "Update failed";
           if (editProgressLog) editProgressLog.textContent += `\n❌ ${data.message}\n`;
           if (applyBtn) applyBtn.disabled = false;
           if (clearBtn) clearBtn.disabled = false;
@@ -861,6 +918,7 @@ async function streamEditSse(res, applyBtn, clearBtn) {
       } catch {}
     }
   }
+  if (streamError) throw new Error(streamError);
 }
 
 // --- Downloaded: Set Topic URL modal ---

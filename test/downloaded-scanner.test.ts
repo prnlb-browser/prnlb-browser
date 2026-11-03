@@ -31,6 +31,8 @@ describe("downloaded scanner", () => {
         findVideoFiles(root).map((file) => path.relative(root, file)).sort(),
         ["movie.mp4", path.join("nested", "clip.MKV")].sort(),
       );
+      assert.deepEqual(findVideoFiles(root, [path.join(root, "nested")]), [path.join(root, "movie.mp4")]);
+      assert.deepEqual(findVideoFiles(root, [root]), []);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

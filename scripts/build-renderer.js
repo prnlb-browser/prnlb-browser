@@ -19,6 +19,7 @@ const sources = [
   "src/search/client.js",
   "src/core/ui/init.js",
   "src/downloaded/client.js",
+  "src/downloaded/pack-client.js",
   "src/actresses/client.js",
 ];
 

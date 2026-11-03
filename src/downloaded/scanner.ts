@@ -28,10 +28,12 @@ export function validateDownloadedFile(raw: unknown, folderPath: unknown): Folde
   }
 }
 
-export function findVideoFiles(rootDir: string): string[] {
+export function findVideoFiles(rootDir: string, excludedFolders: readonly string[] = []): string[] {
   const videoFiles: string[] = [];
+  const excluded = new Set(excludedFolders.map((folder) => path.resolve(folder)));
 
   function walk(dir: string): void {
+    if (excluded.has(path.resolve(dir))) return;
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (entry.name.startsWith(".")) continue;
       const fullPath = path.join(dir, entry.name);
@@ -71,7 +73,8 @@ export function readFileStats(filePath: string): {
   try {
     const stat = fs.statSync(filePath);
     return {
-      fileSizeBytes: stat.size,
+      fileSizeBytes: stat.isDirectory()
+        ? findVideoFiles(filePath).reduce((sum, file) => sum + fs.statSync(file).size, 0) : stat.size,
       fileMtimeMs: stat.mtimeMs,
       // birthtime is not always reliable; fall back to mtime on platforms
       // (or filesystems) where it is unset.
@@ -105,4 +108,22 @@ export function enrichItemsWithFileStats<T extends { filePath: string }>(items: 
     (item as T & { fileSizeBytes: number | null; fileMtimeMs: number | null; fileBirthtimeMs: number | null }).fileBirthtimeMs = stats.fileBirthtimeMs;
   }
   return items;
+}
+
+export function validateDownloadedPack(raw: unknown, folderPath: unknown): FolderValidation {
+  const root = validateFolderPath(folderPath);
+  const pack = validateFolderPath(raw);
+  if (!root.ok) return { ok: false, reason: "Select an existing downloaded folder first" };
+  if (!pack.ok) return pack;
+  const relative = path.relative(fs.realpathSync(root.absolutePath), fs.realpathSync(pack.absolutePath));
+  if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    return { ok: false, reason: "Select a pack folder inside the selected downloaded folder" };
+  }
+  if (!findVideoFiles(pack.absolutePath).length) return { ok: false, reason: "Pack folder contains no supported videos" };
+  return pack;
+}
+
+export function isInsidePack(filePath: string, packPath: string): boolean {
+  const relative = path.relative(packPath, filePath);
+  return !!relative && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }

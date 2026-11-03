@@ -1,3 +1,4 @@
+import type { PackFile, PackFileSnapshot, PackFileUpdate } from "./pack-types.js";
 import Database from "better-sqlite3";
 import * as path from "node:path";
 import type { DownloadedItem, DownloadedTag } from "../core/types.js";
@@ -30,6 +31,27 @@ export class DownloadedStore {
     this.db = new Database(dbPath);
     this.db.pragma("journal_mode = WAL");
     this.db.exec(CREATE_DOWNLOADED_TABLE);
+    this.db.pragma("foreign_keys = ON");
+    this.db.exec(`CREATE TABLE IF NOT EXISTS downloaded_pack_files (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      packId INTEGER NOT NULL REFERENCES downloaded(id) ON DELETE CASCADE,
+      filePath TEXT NOT NULL, name TEXT NOT NULL, size TEXT NOT NULL,
+      sizeBytes REAL NOT NULL, mtimeMs REAL NOT NULL,
+      duration TEXT, durationSeconds REAL, width INTEGER, height INTEGER,
+      cachedImage TEXT, screenshotUrl TEXT, imageOverride INTEGER NOT NULL DEFAULT 0,
+      hidden INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL DEFAULT '[]', preparedKey TEXT,
+      UNIQUE(packId, filePath)
+    )`);
+
+    const packColumns = this.db.prepare("PRAGMA table_info(downloaded_pack_files)").all() as { name: string }[];
+    if (!packColumns.some((column) => column.name === "durationOverride")) {
+      this.db.exec("ALTER TABLE downloaded_pack_files ADD COLUMN durationOverride INTEGER NOT NULL DEFAULT 0");
+    }
+
+    const columns = this.db.prepare("PRAGMA table_info(downloaded)").all() as { name: string }[];
+    if (!columns.some((column) => column.name === "kind")) {
+      this.db.exec("ALTER TABLE downloaded ADD COLUMN kind TEXT NOT NULL DEFAULT 'file'");
+    }
 
     // Preserve the existing rate column in databases created by older versions.
     try {
@@ -49,6 +71,10 @@ export class DownloadedStore {
     return this.db.prepare("DELETE FROM downloaded").run().changes;
   }
 
+  clearStandaloneItems(): number {
+    return this.db.prepare("DELETE FROM downloaded WHERE kind != 'pack'").run().changes;
+  }
+
   getAll(): DownloadedItem[] {
     const rows = this.db
       .prepare("SELECT * FROM downloaded ORDER BY createdAt DESC")
@@ -60,11 +86,11 @@ export class DownloadedStore {
     const tagsJson = JSON.stringify(normalizeTags(item.tags));
     const stmt = this.db.prepare(`
       INSERT OR IGNORE INTO downloaded
-        (fileName, filePath, title, topicUrl, postImage, cachedImage, starring, productionDate, duration, size, tags, comments)
+        (fileName, filePath, title, topicUrl, postImage, cachedImage, starring, productionDate, duration, size, tags, comments, kind)
       VALUES
-        (@fileName, @filePath, @title, @topicUrl, @postImage, @cachedImage, @starring, @productionDate, @duration, @size, @tags, @comments)
+        (@fileName, @filePath, @title, @topicUrl, @postImage, @cachedImage, @starring, @productionDate, @duration, @size, @tags, @comments, @kind)
     `);
-    return stmt.run({ ...item, tags: tagsJson, comments: item.comments ?? null }).changes > 0;
+    return stmt.run({ ...item, kind: item.kind ?? "file", tags: tagsJson, comments: item.comments ?? null }).changes > 0;
   }
 
   exists(filePath: string): boolean {
@@ -138,6 +164,14 @@ export class DownloadedStore {
         if (!tags.some((tag) => tag.name.toLowerCase() === name.trim().toLowerCase())) continue;
         changed += update.run(JSON.stringify(replaceTag(tags, name, replacement)), row.id).changes;
       }
+      const packRows = this.db.prepare("SELECT id, tags FROM downloaded_pack_files").all() as { id: number; tags: string }[];
+      const updatePack = this.db.prepare("UPDATE downloaded_pack_files SET tags = ? WHERE id = ?");
+      for (const row of packRows) {
+        const tags = decodeTags(row.tags);
+        if (tags.some((tag) => tag.name.toLowerCase() === name.trim().toLowerCase())) {
+          changed += updatePack.run(JSON.stringify(replaceTag(tags, name, replacement)), row.id).changes;
+        }
+      }
       return changed;
     })();
   }
@@ -148,7 +182,8 @@ export class DownloadedStore {
 
   getAllTags(): DownloadedTag[] {
     const rows = this.db.prepare("SELECT tags FROM downloaded WHERE tags IS NOT NULL AND tags != ''").all() as { tags: string }[];
-    return mergeTagLists(...rows.map((row) => decodeTags(row.tags)));
+    const packRows = this.db.prepare("SELECT tags FROM downloaded_pack_files").all() as { tags: string }[];
+    return mergeTagLists(...rows.concat(packRows).map((row) => decodeTags(row.tags)));
   }
 
   getById(id: number): DownloadedItem | undefined {
@@ -161,6 +196,40 @@ export class DownloadedStore {
 
   deleteById(id: number): boolean {
     return this.db.prepare("DELETE FROM downloaded WHERE id = ?").run(id).changes > 0;
+  }
+
+  getPackFiles(packId: number): PackFile[] {
+    const rows = this.db.prepare("SELECT * FROM downloaded_pack_files WHERE packId = ? ORDER BY name").all(packId) as (Omit<PackFile, "tags"> & { tags: string })[];
+    return rows.map((row) => ({ ...row, tags: decodeTags(row.tags) }));
+  }
+
+  getPackFile(id: number): PackFile | undefined {
+    const row = this.db.prepare("SELECT * FROM downloaded_pack_files WHERE id = ?").get(id) as (Omit<PackFile, "tags"> & { tags: string }) | undefined;
+    return row ? { ...row, tags: decodeTags(row.tags) } : undefined;
+  }
+
+  upsertPackFile(packId: number, file: PackFileSnapshot): PackFile {
+    this.db.prepare(`INSERT INTO downloaded_pack_files (packId, filePath, name, size, sizeBytes, mtimeMs)
+      VALUES (@packId, @filePath, @name, @size, @sizeBytes, @mtimeMs)
+      ON CONFLICT(packId, filePath) DO UPDATE SET name=excluded.name, size=excluded.size,
+        sizeBytes=excluded.sizeBytes, mtimeMs=excluded.mtimeMs`).run({ ...file, packId });
+    const row = this.db.prepare("SELECT id FROM downloaded_pack_files WHERE packId = ? AND filePath = ?").get(packId, file.filePath) as { id: number };
+    return this.getPackFile(row.id)!;
+  }
+
+  updatePackFile(id: number, fields: PackFileUpdate): PackFile | undefined {
+    const sets: string[] = [];
+    const values: unknown[] = [];
+    for (const key of ["duration", "durationSeconds", "durationOverride", "width", "height", "cachedImage", "screenshotUrl", "imageOverride", "hidden", "preparedKey"] as const) {
+      if (key in fields) { sets.push(`${key} = ?`); values.push(fields[key] ?? null); }
+    }
+    if ("tags" in fields) { sets.push("tags = ?"); values.push(JSON.stringify(normalizeTags(fields.tags))); }
+    if (sets.length) this.db.prepare(`UPDATE downloaded_pack_files SET ${sets.join(", ")} WHERE id = ?`).run(...values, id);
+    return this.getPackFile(id);
+  }
+
+  deletePackFile(id: number): void {
+    this.db.prepare("DELETE FROM downloaded_pack_files WHERE id = ?").run(id);
   }
 
   close(): void {

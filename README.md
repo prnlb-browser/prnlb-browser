@@ -66,7 +66,7 @@ The source is organized by application tab under `src/config`, `src/crawl`,
 `src/results`, `src/search`, `src/downloaded`, and `src/actresses`. Shared
 platform, server, scraping, image, and renderer functionality lives under
 `src/core`.
-`public/app.js` is generated from the feature `client.js` files during builds.
+`public/app.js` is generated from the feature `client.js` files and the Downloaded playlist module `src/downloaded/pack-client.js` during builds. Pack-file metadata is persisted by the Downloaded store; screenshot preparation lives in `src/downloaded/pack.ts`.
 The build also compiles the shared `src/core/duplicate-hiding.ts` helper for Search.
 
 Duplicate Topics settings apply to Crawl and the current Search results page.
@@ -172,3 +172,9 @@ the script process tree and skips refresh; it does not undo work already perform
 the script. Automatic refresh uses the Downloaded tab’s Refresh progress, status,
 controls, and filtered list update. Manual and automatic Downloaded scans are serialized. A refresh already
 in progress stops at its next cancellation check. Closing the app cancels active tasks.
+
+Downloaded packs can be added with **Add pack folder** next to **Add File**. Both imports ask whether to search Pornolab automatically; choose Cancel to import without searching, then use **Set topic URL** later. Packs occupy one library card; **Play list** opens their videos with individual previews, names, durations, sizes, and playback buttons. Folder scans skip existing pack folders and preserve their records and previews. Topic screenshots are matched by filename or scene heading; local frame extraction and duration probing use optional `ffmpeg` and `ffprobe` executables on PATH. When these tools or a supported preview are unavailable, playback remains available with an explicit missing-preview/length label. Deleting a pack folder deletes all its contents; **Delete DB record** keeps the folder.
+
+Pack imports resolve and save per-file screenshots and probe media details before completing. The playlist supports search, the shared tag dialog, topic-style visibility and tag filters, and sorting by name, size, length, resolution or modification date. Hover or focus a row screenshot to enlarge it. **⋯ → ✏️ Edit** keeps the real file name and size read-only, allows duration edits, accepts an image URL or a local image through the image section’s **📂 Choose file** button, and supports the same Download / Resolve and Remove image controls as topic editing; per-file tags, visibility and screenshot overrides persist across restarts. **Delete File** removes that video from disk and from its pack.
+
+Downloaded-item image sections support the same **📂 Choose file** button for local images. Pack-file duration edits are saved and used for sorting, and persist through media preparation.
