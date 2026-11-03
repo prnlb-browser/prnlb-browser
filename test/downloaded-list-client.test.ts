@@ -34,6 +34,13 @@ test("Downloaded summary totals actual file bytes and follows the visible list",
   assert.equal(render(), "1 file(s) — 1.00 KB");
 });
 
+test("Downloaded menu places Delete DB record above Delete File", () => {
+  const { context, render } = fixture([{ id: 1, fileName: "a.mp4" }]);
+  render();
+  assert.match(context.downloadedContainer.innerHTML,
+    /data-action="delete-record">🗑 Delete DB record<\/button>\s*<button[^>]*data-action="delete">🗑 Delete File<\/button>/);
+});
+
 test("Downloaded summary stays visible for empty lists and filters with no matches", () => {
   const { context, render } = fixture([]);
   assert.equal(render(), "0 file(s) — 0 B");

@@ -192,7 +192,9 @@ export const handleDownloadedRoutes: RouteHandler = async ({ req, res, url, meth
   }
 
   // DELETE /api/downloaded/item?id=… — delete a single downloaded item (DB row + file)
-  if (url.pathname === "/api/downloaded/item" && method === "DELETE") {
+  // DELETE /api/downloaded/record?id=… — delete only the DB row, keeping files for rediscovery
+  if ((url.pathname === "/api/downloaded/item" || url.pathname === "/api/downloaded/record") && method === "DELETE") {
+    const deleteFile = url.pathname === "/api/downloaded/item";
     const id = Number.parseInt(url.searchParams.get("id") ?? "", 10);
     if (Number.isNaN(id)) {
       json(res, { error: "id query parameter is required" }, 400);
@@ -203,10 +205,10 @@ export const handleDownloadedRoutes: RouteHandler = async ({ req, res, url, meth
       json(res, { error: "Item not found" }, 404);
       return true;
     }
-    if (item.filePath && fs.existsSync(item.filePath)) {
+    if (deleteFile && item.filePath && fs.existsSync(item.filePath)) {
       try { fs.unlinkSync(item.filePath); } catch {}
     }
-    if (item.cachedImage) {
+    if (deleteFile && item.cachedImage) {
       const imagePath = path.join(path.dirname(item.filePath), ".images", item.cachedImage);
       if (fs.existsSync(imagePath)) {
         try { fs.unlinkSync(imagePath); } catch {}

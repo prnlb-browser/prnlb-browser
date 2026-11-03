@@ -372,7 +372,8 @@ function renderDownloadedItems() {
                 <button class="popup-menu-item" data-action="set-url">🔗 Set topic URL</button>
                 <button class="popup-menu-item" data-action="refresh-item">🔄 Refresh details</button>
                 <button class="popup-menu-item" data-action="edit">✏️ Edit</button>
-                <button class="popup-menu-item danger" data-action="delete">🗑 Delete</button>
+                <button class="popup-menu-item danger" data-action="delete-record">🗑 Delete DB record</button>
+                <button class="popup-menu-item danger" data-action="delete">🗑 Delete File</button>
               </div>
             </div>
             <button class="btn btn-small" data-action="play">▶ Play</button>
@@ -455,16 +456,19 @@ downloadedContainer.addEventListener("click", async (e) => {
     return;
   }
 
-  // Delete (db row + file)
-  const deleteBtn = e.target.closest("[data-action='delete']");
+  // Delete the DB row, optionally deleting the file too.
+  const deleteBtn = e.target.closest("[data-action='delete'], [data-action='delete-record']");
   if (deleteBtn) {
     deleteBtn.closest(".popup-menu")?.classList.remove("open");
     const card = deleteBtn.closest(".result-card");
     const id = parseInt(card.dataset.id, 10);
-    if (!confirm(t("Delete this downloaded file and its database entry?"))) return;
+    const recordOnly = deleteBtn.dataset.action === "delete-record";
+    if (!confirm(t(recordOnly
+      ? "Delete this database record? The file will stay on disk and be added again on the next refresh."
+      : "Delete this downloaded file and its database entry?"))) return;
 
     try {
-      const res = await fetch(`/api/downloaded/item?id=${id}`, { method: "DELETE" });
+      const res = await fetch(`/api/downloaded/${recordOnly ? "record" : "item"}?id=${id}`, { method: "DELETE" });
       const data = await res.json();
       if (data.deleted) {
         card.style.transition = "opacity 0.3s, transform 0.3s";
