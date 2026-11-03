@@ -38,7 +38,7 @@ describe("ConfigStore", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "prnlb-config-"));
     try {
       const store = new ConfigStore(root);
-      const { screenTime: _legacyScreenTime, ...legacyConfig } = getDefaultConfig();
+      const { screenTime: _legacyScreenTime, torrentAction: _legacyTorrentAction, ...legacyConfig } = getDefaultConfig();
       fs.writeFileSync(
         store.path,
         JSON.stringify({ ...legacyConfig, ai: { enabled: true, provider: "ollama" } }),
@@ -48,6 +48,7 @@ describe("ConfigStore", () => {
       assert.equal("ai" in loaded, false);
       assert.deepEqual(loaded.screenshotCache, { maxSizeMB: 200 });
       assert.deepEqual(loaded.screenTime, { enabled: true });
+      assert.deepEqual(loaded.torrentAction, { enabled: false, script: "", refreshAfterSuccess: false });
       assert.deepEqual(loaded.mcp, { enabled: false, port: 3002 });
       store.save(loaded);
       assert.equal("ai" in JSON.parse(fs.readFileSync(store.path, "utf-8")), false);

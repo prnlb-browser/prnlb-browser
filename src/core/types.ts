@@ -8,6 +8,7 @@ export interface Config {
   delay: { min: number; max: number };
   dbPath: string;
   downloadedFolder?: string;
+  torrentAction?: { enabled: boolean; script: string; refreshAfterSuccess: boolean };
   // Shared on-disk cache for topic screenshots shown in the "Screens"
   // preview carousel. When a write would push the cache over this limit,
   // the oldest (by last-read time) files are deleted first. 0 disables it.

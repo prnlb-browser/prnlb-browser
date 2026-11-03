@@ -39,5 +39,10 @@
     "port": 3001,
     "username": "share",
     "accessKey": ""
+  },
+  "torrentAction": {
+    "enabled": false,
+    "script": "",
+    "refreshAfterSuccess": false
   }
 }

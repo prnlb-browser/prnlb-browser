@@ -23,9 +23,8 @@ function connectSSE() {
       const name = p.message.length > 70 ? p.message.substring(0, 70) + "..." : p.message;
       appendLog(`🔍 [${p.current}/${p.total}] ${name}`);
     } else if (p.phase === "captchaNeeded" && p.captcha) {
-      captchaActiveId = p.captcha.captchaId;
       appendLog(`\n⚠️ ${p.message}`);
-      showCaptchaModal(p.captcha.imageBase64);
+      showCaptchaModal(p.captcha.imageBase64, p.captcha.captchaId);
     } else if (p.phase === "done") {
       appendLog(`\n✅ ${p.message}`);
       progressBar.style.width = "100%";

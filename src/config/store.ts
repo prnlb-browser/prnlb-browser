@@ -11,6 +11,7 @@ export function getDefaultConfig(): Config {
     delay: { min: 2000, max: 5000 },
     dbPath: "data.db",
     downloadedFolder: "",
+    torrentAction: { enabled: false, script: "", refreshAfterSuccess: false },
     screenshotCache: { maxSizeMB: 200 },
     screenTime: { enabled: true },
     duplicateHiding: { enabled: true, preferredQuality: "1080p" },
@@ -38,6 +39,7 @@ export class ConfigStore {
         screenTime: { ...defaultConfig.screenTime, ...parsed.screenTime },
         duplicateHiding: { ...defaultConfig.duplicateHiding, ...parsed.duplicateHiding },
         mcp: { ...defaultConfig.mcp, ...parsed.mcp },
+        torrentAction: { ...defaultConfig.torrentAction!, ...parsed.torrentAction },
         lanSharing: { ...defaultConfig.lanSharing!, ...parsed.lanSharing },
       } as Config;
     } catch {

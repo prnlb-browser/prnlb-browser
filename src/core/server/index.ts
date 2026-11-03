@@ -74,7 +74,7 @@ export async function startServer(options: ServerOptions = {}): Promise<ServerIn
       console.log(`\n🌐 Server running at http://localhost:${actualPort}`);
       resolve({ server, port: actualPort, app });
     });
-    server.on("close", () => { app.sharing.close(); void app.mcp.close(); });
-    server.on("error", (error) => { app.sharing.close(); void app.mcp.close(); reject(error); });
+    server.on("close", () => { void app.torrentActions.close(); app.sharing.close(); void app.mcp.close(); });
+    server.on("error", (error) => { void app.torrentActions.close(); app.sharing.close(); void app.mcp.close(); reject(error); });
   });
 }

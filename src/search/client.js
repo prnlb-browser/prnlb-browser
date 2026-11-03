@@ -30,8 +30,7 @@ async function loadSearchForumOptions() {
         try {
           const data = JSON.parse(line.slice(6));
           if (data.phase === "captchaNeeded" && data.captcha) {
-            captchaActiveId = data.captcha.captchaId;
-            showCaptchaModal(data.captcha.imageBase64);
+            showCaptchaModal(data.captcha.imageBase64, data.captcha.captchaId);
           } else if (data.phase === "results") {
             forums = data.data;
             return true;
@@ -155,10 +154,9 @@ async function performSearch(start = 0) {
             searchProgressLog.textContent += `${data.message}\n`;
             searchProgressLog.scrollTop = searchProgressLog.scrollHeight;
           } else if (data.phase === "captchaNeeded" && data.captcha) {
-            captchaActiveId = data.captcha.captchaId;
             searchProgressLog.textContent += `\n⚠️ ${data.message}\n`;
             searchProgressLog.scrollTop = searchProgressLog.scrollHeight;
-            showCaptchaModal(data.captcha.imageBase64);
+            showCaptchaModal(data.captcha.imageBase64, data.captcha.captchaId);
           } else if (data.phase === "detail") {
             searchProgressLog.textContent += `${data.message}\n`;
             searchProgressLog.scrollTop = searchProgressLog.scrollHeight;
@@ -236,7 +234,7 @@ function renderSearchResults(topics) {
             </div>
           </div>
           <div class="result-actions">
-            ${topic.torrentUrl ? `<a class="btn btn-small" href="${esc(topic.torrentUrl)}" target="_blank">${t("⬇ Torrent")}</a>` : ""}
+            ${renderTorrentButton(topic)}
             <button class="btn btn-small" data-action="screens" ${topic.postImage ? "" : 'style="display:none"'}>${t("🔍 Screens")}</button>
             <button class="btn btn-small btn-add" data-action="add">${t("➕ Add")}</button>
           </div>
@@ -344,8 +342,7 @@ async function loadSearchDetails() {
           try {
             const data = JSON.parse(line.slice(6));
             if (data.phase === "captchaNeeded" && data.captcha) {
-              captchaActiveId = data.captcha.captchaId;
-              showCaptchaModal(data.captcha.imageBase64);
+              showCaptchaModal(data.captcha.imageBase64, data.captcha.captchaId);
             } else if (data.phase === "results") {
               details = data.data;
               return true;

@@ -237,6 +237,12 @@ app.whenReady().then(async () => {
     }
 
     const { port, app: serverApp } = await startServer({ staticDir: publicDir, userDataDir, port: 0 });
+    let tasksStopped = false;
+    app.on("before-quit", (event) => {
+      if (tasksStopped) return;
+      event.preventDefault();
+      void serverApp.torrentActions.close().finally(() => { tasksStopped = true; app.quit(); });
+    });
     serverApp.setNavigator((item, destination) => navigateToItem(item, destination, serverApp));
     console.log(`✅ Electron server started on random port ${port}`);
     await createWindow(port, serverApp);

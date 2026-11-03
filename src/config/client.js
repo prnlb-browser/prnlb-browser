@@ -52,6 +52,9 @@ function fillForm() {
   document.getElementById("cfg-mcp-enabled").checked = config.mcp?.enabled ?? false;
   document.getElementById("cfg-mcp-port").value = config.mcp?.port ?? 3002;
   updateMcpEndpoint();
+  document.getElementById("cfg-torrent-enabled").checked = config.torrentAction?.enabled ?? false;
+  document.getElementById("cfg-torrent-script").value = config.torrentAction?.script ?? "";
+  document.getElementById("cfg-torrent-refresh").checked = config.torrentAction?.refreshAfterSuccess ?? false;
   renderForums();
 }
 
@@ -61,6 +64,12 @@ function updateMcpEndpoint() {
 
 function collectConfigPanel(panel) {
   switch (panel) {
+    case "torrent":
+      return { torrentAction: {
+        enabled: document.getElementById("cfg-torrent-enabled").checked,
+        script: document.getElementById("cfg-torrent-script").value,
+        refreshAfterSuccess: document.getElementById("cfg-torrent-refresh").checked,
+      } };
     case "credentials":
       return { credentials: {
         username: document.getElementById("cfg-username").value,
@@ -130,6 +139,7 @@ async function saveConfigPanel(panel) {
       const error = await res.json().catch(() => ({}));
       throw new Error(error.error || t("Save failed"));
     }
+    if (panel === "torrent") config.torrentAction = patch.torrentAction;
     if (panel === "screen-time") {
       config.screenTime = patch.screenTime;
       updateScreenTimeVisibility();
@@ -140,7 +150,7 @@ async function saveConfigPanel(panel) {
   await save;
 }
 
-for (const panel of ["credentials", "duplicates", "delay", "cache"]) {
+for (const panel of ["credentials", "duplicates", "delay", "cache", "torrent"]) {
   const button = document.getElementById(`btn-save-${panel}`);
   const status = document.getElementById(`config-${panel}-status`);
   button.addEventListener("click", async () => {

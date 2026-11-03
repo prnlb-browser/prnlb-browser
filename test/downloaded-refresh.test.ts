@@ -60,3 +60,56 @@ test("Refresh removes missing files even after the selected folder is deleted", 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("successful Torrent action performs the same incremental cleanup as Downloaded Refresh", async () => {
+  const { TorrentActions } = await import("../src/core/torrent-action.js");
+  const { scanDownloadedFolder } = await import("../src/downloaded/service.js");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "prnlb-torrent-refresh-"));
+  const folder = path.join(root, "videos"); fs.mkdirSync(folder);
+  const missing = path.join(folder, "removed.mp4");
+  const keep = path.join(folder, "keep.mp4");
+  fs.writeFileSync(missing, "remove me"); fs.writeFileSync(keep, "initial");
+  const info = await startServer({ userDataDir: root, port: 0 });
+  const config = info.app.loadConfig();
+  config.downloadedFolder = folder;
+  config.torrentAction = { enabled: true, script: "fixture", refreshAfterSuccess: true };
+  const store = info.app.getDownloadedStore();
+  const insert = (filePath: string) => store.insert({ fileName: path.basename(filePath), filePath,
+    title: "Keep metadata", topicUrl: "topic", postImage: null, cachedImage: null, starring: null,
+    productionDate: null, duration: null, size: null, tags: [{ name: "Favorite", color: null }] });
+  insert(missing); insert(keep);
+  const manager = new TorrentActions(info.app, {
+    download: async () => Buffer.from("fixture"),
+    execute: async () => { fs.unlinkSync(missing); fs.writeFileSync(keep, "changed file size"); return 0; },
+    refresh: scanDownloadedFolder,
+  });
+  try {
+    manager.start({ torrentUrl: "dl.php?t=123", topicUrl: "viewtopic.php?t=123", title: "Fixture" });
+    const deadline = Date.now() + 5000;
+    while (!manager.list()[0]!.finishedAt) {
+      assert.ok(Date.now() < deadline, "automatic refresh must finish");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const task = manager.list()[0]!;
+    assert.equal(task.stage, "completed");
+    assert.deepEqual(store.getAll().map((item) => item.filePath), [keep]);
+    assert.equal(store.getAll()[0]!.title, "Keep metadata");
+    assert.equal(store.getAll()[0]!.tags![0]!.name, "Favorite");
+    assert.ok(store.getAll()[0]!.size);
+    assert.ok(task.downloadedRefresh!.events.some((event) => event.phase === "sizeRefresh"));
+    assert.equal(task.downloadedRefresh!.events.at(-1)!.phase, "done");
+    // Clicking Refresh again sees the same already-refreshed library and finds no new files.
+    const response = await fetch(`http://127.0.0.1:${info.port}/api/downloaded/scan-incremental`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ folderPath: folder }),
+    });
+    assert.equal(response.status, 200);
+    assert.match(await response.text(), /No new files found/);
+    assert.deepEqual(store.getAll().map((item) => item.filePath), [keep]);
+  } finally {
+    await manager.close();
+    info.server.closeAllConnections();
+    await new Promise<void>((resolve) => info.server.close(() => resolve()));
+    info.app.getUsageStore().close(); store.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

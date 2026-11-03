@@ -1,7 +1,5 @@
-import type { Browser, BrowserContext, Page } from "playwright-core";
 import type { Config, TopicData, CrawlProgress } from "../core/types.js";
-import { launchChromium } from "../core/browser.js";
-import { handleCaptchaIfPresent } from "../core/captcha-handler.js";
+import { getBrowserContext, ensureLoggedIn } from "../core/scraping/session.js";
 import { sleep, randomDelay, resolveUrl, parseTopicDetails } from "../core/scraping/shared.js";
 
 // --- Types ---
@@ -28,157 +26,6 @@ export interface ForumOption {
   id: number;
   name: string;
 }
-
-// --- Shared browser management ---
-
-let sharedBrowser: Browser | null = null;
-let sharedContext: BrowserContext | null = null;
-let loggedIn = false;
-
-async function getBrowserContext(config: Config): Promise<{ browser: Browser; context: BrowserContext; page: Page }> {
-  if (!sharedBrowser || !sharedBrowser.isConnected()) {
-    sharedBrowser = await launchChromium({ headless: config.headless ?? true });
-    sharedContext = await sharedBrowser.newContext({
-      userAgent:
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36",
-    });
-    loggedIn = false;
-  }
-  const page = await sharedContext!.newPage();
-  return { browser: sharedBrowser, context: sharedContext!, page };
-}
-
-async function closeSharedBrowser(): Promise<void> {
-  if (sharedBrowser) {
-    await sharedBrowser.close().catch(() => {});
-    sharedBrowser = null;
-    sharedContext = null;
-    loggedIn = false;
-  }
-}
-
-// --- Login helper ---
-
-async function ensureLoggedIn(page: Page, config: Config, onProgress?: (p: CrawlProgress) => void): Promise<void> {
-  if (loggedIn) return;
-
-  const emit = (p: CrawlProgress) => { if (onProgress) onProgress(p); };
-
-  await page.goto("https://pornolab.net/forum/tracker.php", {
-    waitUntil: "domcontentloaded",
-    timeout: 30_000,
-  });
-  await sleep(2000);
-
-  // Check if already logged in — look for user profile link
-  const hasUserLink = (await page.locator(`a:has-text("${config.credentials.username}")`).count()) > 0;
-  if (hasUserLink) {
-    loggedIn = true;
-    return;
-  }
-
-  // Look for the login form on the current page (header/sidebar login widget).
-  // This avoids navigating to login.php which may redirect to index.php.
-  const loginForm = page.locator('form[action="login.php"]');
-  const formCount = await loginForm.count();
-
-  if (formCount === 0) {
-    // No login form found — may have been redirected, try checking for login
-    // form after waiting longer (slow network / initial session setup)
-    emit({ phase: "login", message: "Waiting for login form to appear..." });
-    await page.waitForSelector('form[action="login.php"]', { timeout: 10_000 }).catch(() => {});
-  }
-
-  emit({ phase: "login", message: "Authenticating..." });
-
-  // Retry loop — allows captcha to be entered again if code was wrong
-  const maxAttempts = 5;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    // Check for captcha first (may appear on page reload after wrong code)
-    const hasCaptcha = (await page.locator('img[src*="captcha"]').count()) > 0;
-    if (hasCaptcha) {
-      emit({ phase: "login", message: `Captcha challenge (attempt ${attempt})...` });
-      const captchaHandled = await handleCaptchaIfPresent(page, (info) => {
-        emit({
-          phase: "captchaNeeded",
-          message: "CAPTCHA required — please enter the code from the image",
-          captcha: info,
-        });
-      });
-      if (!captchaHandled) {
-        throw new Error("Captcha handling failed — could not find or submit captcha");
-      }
-    } else {
-      // Verify the login form fields exist before trying to fill them
-      const usernameField = page.locator('form[action="login.php"] input[name="login_username"]');
-      const passwordField = page.locator('form[action="login.php"] input[name="login_password"]');
-
-      if ((await usernameField.count()) === 0 || (await passwordField.count()) === 0) {
-        // Login form fields not found — page may have changed (captcha with different markup,
-        // blocked IP, etc.). Take a screenshot for debugging and re-check for captcha.
-        console.warn(`Attempt ${attempt}: login form fields not found on page ${page.url()}`);
-
-        // Re-check captcha with broader selectors
-        const broadCaptcha =
-          (await page.locator('img[src*="captcha"]').count()) > 0 ||
-          (await page.locator('img[src*="capcha"]').count()) > 0 ||
-          (await page.locator('input[name*="captcha"], input[name*="cap_code"]').count()) > 0;
-        if (broadCaptcha) {
-          // Found captcha with alternate selectors — go back to top of loop
-          continue;
-        }
-
-        // Nothing we recognize — throw with page URL for debugging
-        throw new Error(
-          `Login form fields not found on ${page.url()} — the page may require captcha or have an unexpected layout`,
-        );
-      }
-
-      // No captcha — fill credentials and submit directly from this page
-      emit({ phase: "login", message: `Filling credentials (attempt ${attempt})...` });
-      try {
-        await usernameField.fill(config.credentials.username);
-        await passwordField.fill(config.credentials.password);
-
-        await Promise.all([
-          page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 15_000 }).catch(() => {}),
-          page
-            .locator('form[action="login.php"] input[name="login"]')
-            .click(),
-        ]);
-        await sleep(2000);
-      } catch (err: any) {
-        console.warn(`Attempt ${attempt}: credential fill/submit failed: ${err.message}`);
-        // The page may have changed (e.g. captcha appeared mid-attempt). Re-check on next iteration.
-        await sleep(1000);
-        continue;
-      }
-    }
-
-    // Verify login succeeded: either we're on a page with the username link
-    // or we no longer see the login form
-    const currentUrl = page.url();
-    const hasUserLinkNow = (await page.locator(`a:has-text("${config.credentials.username}")`).count()) > 0;
-    const loginFormGone = (await page.locator('form[action="login.php"]').count()) === 0;
-
-    if (hasUserLinkNow || loginFormGone) {
-      emit({ phase: "login", message: "Login successful!" });
-      loggedIn = true;
-      return;
-    }
-
-    // Check if we're still on a page with login form (wrong captcha, etc.)
-    const stillOnLogin = page.locator('form[action="login.php"]');
-    if ((await stillOnLogin.count()) > 0 && attempt < maxAttempts) {
-      emit({ phase: "login", message: `Login attempt ${attempt} failed, retrying...` });
-      continue;
-    }
-  }
-
-  throw new Error("Login failed after maximum attempts — check credentials and captcha");
-}
-
-// --- Fetch forum options from tracker page ---
 
 export async function fetchForumOptions(config: Config, onProgress?: (p: CrawlProgress) => void): Promise<ForumOption[]> {
   const { page } = await getBrowserContext(config);
@@ -216,9 +63,10 @@ export async function searchPornolab(
   config: Config,
   options: SearchOptions,
   onProgress?: (p: CrawlProgress) => void,
+  signal?: AbortSignal,
 ): Promise<SearchResult> {
   const emit = (p: CrawlProgress) => { if (onProgress) onProgress(p); };
-  const { page } = await getBrowserContext(config);
+  const { page } = await getBrowserContext(config, signal);
 
   try {
     // Login
@@ -488,6 +336,7 @@ export async function fetchTopicDetails(
   topicUrl: string,
   config: Config,
   onProgress?: (p: CrawlProgress) => void,
+  signal?: AbortSignal,
 ): Promise<{
   postImage: string | null;
   starring: string | null;
@@ -495,7 +344,7 @@ export async function fetchTopicDetails(
   duration: string | null;
   size: string | null;
 }> {
-  const { page } = await getBrowserContext(config);
+  const { page } = await getBrowserContext(config, signal);
   try {
     await ensureLoggedIn(page, config, onProgress);
 

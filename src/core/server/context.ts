@@ -1,3 +1,4 @@
+import { TorrentActions } from "../torrent-action.js";
 import * as path from "node:path";
 import type { CrawlProgress, ItemRef, NavigateDestination, TopicData } from "../types.js";
 import { ConfigStore } from "../../config/store.js";
@@ -17,6 +18,8 @@ export interface CrawlState {
 }
 
 export class AppContext {
+  readonly torrentActions = new TorrentActions(this);
+  downloadedScanQueue: Promise<void> = Promise.resolve();
   readonly mcp = new McpListener(this);
   readonly sharing = new DownloadedSharing(this);
   readonly configStore: ConfigStore;

@@ -20,6 +20,8 @@ const downloadedSortDir = document.getElementById("downloaded-sort-dir");
 let currentFolder = null; // currently selected folder path
 let downloadedItems = []; // current downloaded items
 let isScanning = false;
+let downloadedAutomaticScanId = null;
+const downloadedAutomaticProgress = new Map();
 let allKnownTags = [];     // cached list of all tags across the library (shared with Results tab)
 
 // Toolbar tags filter — shared control (see src/core/ui/tags.js) so the
@@ -89,8 +91,8 @@ btnRefresh.addEventListener("click", async () => {
   await scanFolder(currentFolder, "scan-incremental");
 });
 
-async function scanFolder(folderPath, mode) {
-  if (isScanning) return;
+// Both the Refresh button and Torrent tasks use this scan UI lifecycle.
+function beginDownloadedScan(mode) {
   isScanning = true;
   btnSelectFolder.disabled = true;
   btnRefresh.disabled = true;
@@ -100,6 +102,89 @@ async function scanFolder(folderPath, mode) {
   downloadedProgressBar.style.width = "0%";
   const isIncremental = mode === "scan-incremental";
   showStatus(downloadedStatus, isIncremental ? t("Refreshing...") : t("Scanning..."), false);
+}
+
+function handleDownloadedScanProgress(data) {
+  if (data.phase === "captchaNeeded" && data.captcha) {
+    downloadedProgressLog.textContent += `\n⚠️ ${data.message}\n`;
+    downloadedProgressLog.scrollTop = downloadedProgressLog.scrollHeight;
+    showCaptchaModal(data.captcha.imageBase64, data.captcha.captchaId);
+  } else if (data.phase === "processing" || data.phase === "itemDone") {
+    if (data.phase === "itemDone") {
+      downloadedProgressLog.textContent += `✅ ${data.message}\n`;
+    } else {
+      downloadedProgressLog.textContent += `🔍 ${data.message}\n`;
+    }
+    downloadedProgressLog.scrollTop = downloadedProgressLog.scrollHeight;
+    if (data.total) {
+      const pct = Math.round((data.current / data.total) * 100);
+      downloadedProgressBar.style.width = pct + "%";
+    }
+  } else if (data.phase === "done") {
+    downloadedProgressLog.textContent += `\n✅ ${data.message}\n`;
+    downloadedProgressBar.style.width = "100%";
+    showStatus(downloadedStatus, data.message, false);
+    // Refresh the known-tag cache so the toolbar filter mirrors the
+    // latest set of tags encountered during the scan.
+    loadAllKnownTags();
+    loadDownloadedItems();
+    return true;
+  } else if (data.phase === "error") {
+    downloadedProgressLog.textContent += `\n❌ ${data.message}\n`;
+    showStatus(downloadedStatus, `Error: ${data.message}`, true);
+    return true;
+  } else {
+    downloadedProgressLog.textContent += `${data.message || data.phase}\n`;
+    downloadedProgressLog.scrollTop = downloadedProgressLog.scrollHeight;
+  }
+  return false;
+}
+
+function endDownloadedScan() {
+  isScanning = false;
+  downloadedAutomaticScanId = null;
+  btnSelectFolder.disabled = false;
+  btnRefresh.disabled = !currentFolder;
+}
+
+// Torrent tasks run the same server-side incremental scan. Replay their progress
+// through the same handler, without issuing a second scan request from the UI.
+function syncTorrentDownloadedRefreshes(tasks) {
+  if (isScanning && !downloadedAutomaticScanId) return; // A manual scan is still finishing.
+  const refreshes = tasks.filter((task) => task.downloadedRefresh?.events.length)
+    .sort((left, right) => left.downloadedRefresh.startedAt - right.downloadedRefresh.startedAt);
+  for (const task of refreshes) {
+    const refresh = task.downloadedRefresh;
+    const previous = downloadedAutomaticProgress.get(task.id);
+    const lastSequence = refresh.events.at(-1).sequence;
+    if (previous?.finished && previous.sequence >= lastSequence) continue;
+    if (downloadedAutomaticScanId !== task.id) {
+      beginDownloadedScan("scan-incremental");
+      downloadedAutomaticScanId = task.id;
+    }
+    for (const event of refresh.events) {
+      if (event.sequence > (previous?.sequence ?? 0)) handleDownloadedScanProgress(event);
+    }
+    downloadedAutomaticProgress.set(task.id, { sequence: lastSequence, finished: !!refresh.finishedAt });
+    if (refresh.finishedAt && downloadedAutomaticScanId === task.id) {
+      if (task.stage === "cancelled") {
+        showStatus(downloadedStatus, t("Cancelled"), false);
+        loadDownloadedItems();
+        loadAllKnownTags();
+      }
+      endDownloadedScan();
+    }
+  }
+  const retained = new Set(tasks.map((task) => task.id));
+  if (downloadedAutomaticScanId && !retained.has(downloadedAutomaticScanId)) endDownloadedScan();
+  for (const id of downloadedAutomaticProgress.keys()) {
+    if (!retained.has(id)) downloadedAutomaticProgress.delete(id);
+  }
+}
+
+async function scanFolder(folderPath, mode) {
+  if (isScanning) return;
+  beginDownloadedScan(mode);
 
   const endpoint = `/api/downloaded/${mode}`;
 
@@ -125,45 +210,7 @@ async function scanFolder(folderPath, mode) {
         try {
           const data = JSON.parse(line.slice(6));
 
-          if (data.phase === "captchaNeeded" && data.captcha) {
-            captchaActiveId = data.captcha.captchaId;
-            downloadedProgressLog.textContent += `\n⚠️ ${data.message}\n`;
-            downloadedProgressLog.scrollTop = downloadedProgressLog.scrollHeight;
-            showCaptchaModal(data.captcha.imageBase64);
-          } else if (data.phase === "processing" || data.phase === "itemDone") {
-            if (data.phase === "itemDone") {
-              downloadedProgressLog.textContent += `✅ ${data.message}\n`;
-            } else {
-              downloadedProgressLog.textContent += `🔍 ${data.message}\n`;
-            }
-            downloadedProgressLog.scrollTop = downloadedProgressLog.scrollHeight;
-            if (data.total) {
-              const pct = Math.round((data.current / data.total) * 100);
-              downloadedProgressBar.style.width = pct + "%";
-            }
-          } else if (data.phase === "done") {
-            downloadedProgressLog.textContent += `\n✅ ${data.message}\n`;
-            downloadedProgressBar.style.width = "100%";
-            showStatus(downloadedStatus, data.message, false);
-            // Refresh the known-tag cache so the toolbar filter mirrors the
-            // latest set of tags encountered during the scan.
-            loadAllKnownTags();
-            if (data.items) {
-              downloadedItems = data.items;
-              renderDownloadedItems();
-            } else {
-              // Re-fetch from the API so sort/filter controls stay in sync.
-              loadDownloadedItems();
-            }
-            return true;
-          } else if (data.phase === "error") {
-            downloadedProgressLog.textContent += `\n❌ ${data.message}\n`;
-            showStatus(downloadedStatus, `Error: ${data.message}`, true);
-            return true;
-          } else {
-            downloadedProgressLog.textContent += `${data.message || data.phase}\n`;
-            downloadedProgressLog.scrollTop = downloadedProgressLog.scrollHeight;
-          }
+          if (handleDownloadedScanProgress(data)) return true;
         } catch {}
       }
       return false;
@@ -188,9 +235,8 @@ async function scanFolder(folderPath, mode) {
   } catch (err) {
     showStatus(downloadedStatus, `Error: ${err.message}`, true);
   } finally {
-    isScanning = false;
-    btnSelectFolder.disabled = false;
-    btnRefresh.disabled = false;
+    endDownloadedScan();
+    syncTorrentDownloadedRefreshes(torrentTasks);
   }
 }
 
@@ -377,8 +423,7 @@ downloadedContainer.addEventListener("click", async (e) => {
           if (!line.startsWith("data: ")) continue;
           const data = JSON.parse(line.slice(6));
           if (data.phase === "captchaNeeded" && data.captcha) {
-            captchaActiveId = data.captcha.captchaId;
-            showCaptchaModal(data.captcha.imageBase64);
+            showCaptchaModal(data.captcha.imageBase64, data.captcha.captchaId);
           } else if (data.phase === "done") {
             showStatus(downloadedStatus, data.message, false);
             await loadDownloadedItems();
@@ -725,8 +770,7 @@ async function streamEditSse(res, applyBtn, clearBtn) {
       try {
         const data = JSON.parse(line.slice(6));
         if (data.phase === "captchaNeeded" && data.captcha) {
-          captchaActiveId = data.captcha.captchaId;
-          showCaptchaModal(data.captcha.imageBase64);
+          showCaptchaModal(data.captcha.imageBase64, data.captcha.captchaId);
         } else if (data.phase === "processing") {
           if (editProgressLog) {
             editProgressLog.textContent += `🔍 ${data.message}\n`;
@@ -827,8 +871,7 @@ setUrlApply.addEventListener("click", async () => {
         try {
           const data = JSON.parse(line.slice(6));
           if (data.phase === "captchaNeeded" && data.captcha) {
-            captchaActiveId = data.captcha.captchaId;
-            showCaptchaModal(data.captcha.imageBase64);
+            showCaptchaModal(data.captcha.imageBase64, data.captcha.captchaId);
           } else if (data.phase === "processing") {
             setUrlLog.textContent += `🔍 ${data.message}\n`;
             setUrlLog.scrollTop = setUrlLog.scrollHeight;

@@ -7,6 +7,7 @@ const sources = [
   "src/core/ui/bootstrap.js",
   "src/core/ui/usage.js",
   "src/config/client.js",
+  "src/core/ui/torrent-action.js",
   "src/crawl/client.js",
   "src/results/client.js",
   "src/core/ui/carousel.js",

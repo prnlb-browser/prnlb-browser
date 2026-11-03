@@ -1384,3 +1384,23 @@ textarea { resize: vertical; min-height: 5rem; }
   .actress-alias-row .actress-name-actions { flex-basis: 96px; }
   .actress-add-name-row { margin-left: 104px; }
 }
+
+/* Torrent action settings and background tasks */
+#cfg-torrent-script { width: 100%; min-height: 180px; resize: vertical; font-family: monospace; }
+#torrent-task-badge { display: inline-block; padding: 2px 6px; border-radius: 10px; background: var(--accent, #6366f1); color: white; font-size: 0.8em; }
+#torrent-task-badge[hidden] { display: none; }
+.torrent-action-link[aria-disabled="true"] { opacity: 0.65; cursor: progress; }
+.torrent-task { margin-top: 12px; padding: 14px; border: 1px solid var(--border, #444); border-radius: 8px; overflow-wrap: anywhere; }
+.torrent-task-controls { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
+.torrent-task-status { margin-top: 6px; }
+.torrent-task-error { color: #ff6b6b; white-space: pre-wrap; }
+.torrent-task-output { max-height: 260px; overflow: auto; white-space: pre-wrap; background: #15151d; color: #ddd; padding: 10px; border-radius: 6px; }
+.torrent-task summary { cursor: pointer; }
+
+.torrent-task.is-active .torrent-task-status::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 8px; border: 2px solid #888; border-top-color: transparent; border-radius: 50%; animation: torrent-spin 0.8s linear infinite; }
+@keyframes torrent-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .torrent-task.is-active .torrent-task-status::before { animation: none; } }
+
+.torrent-script-row { flex-direction: column; align-items: stretch; }
+.torrent-script-row > label { min-width: 0; }
+#torrent-action-panel h3 { margin-top: 1rem; }

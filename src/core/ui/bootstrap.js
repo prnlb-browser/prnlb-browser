@@ -44,19 +44,38 @@ const captchaStatus = document.getElementById("captcha-status");
 
 // --- Captcha Modal ---
 
-function showCaptchaModal(imageBase64) {
+let captchaActiveId = null;
+let captchaCloseTimer = null;
+const captchaQueue = [];
+const submittedCaptchaIds = new Set();
+
+function showCaptchaModal(imageBase64, captchaId) {
+  if (!captchaId || submittedCaptchaIds.has(captchaId)) return;
+  if (!captchaModal.hidden && captchaActiveId) {
+    if (captchaActiveId !== captchaId && !captchaQueue.some((item) => item.captchaId === captchaId)) {
+      captchaQueue.push({ imageBase64, captchaId });
+    }
+    return;
+  }
+  captchaActiveId = captchaId;
   captchaImage.src = imageBase64;
   captchaCodeInput.value = "";
   captchaStatus.textContent = "";
+  captchaSubmit.disabled = false;
   captchaModal.hidden = false;
-  setTimeout(() => captchaCodeInput.focus(), 100);
+  setTimeout(() => { if (captchaActiveId === captchaId) captchaCodeInput.focus(); }, 100);
 }
 
 function closeCaptchaModal() {
+  if (captchaCloseTimer) clearTimeout(captchaCloseTimer);
+  captchaCloseTimer = null;
   captchaModal.hidden = true;
   captchaImage.src = "";
   captchaCodeInput.value = "";
   captchaStatus.textContent = "";
+  captchaActiveId = null;
+  const next = captchaQueue.shift();
+  if (next) showCaptchaModal(next.imageBase64, next.captchaId);
 }
 
 captchaModalClose.addEventListener("click", closeCaptchaModal);
@@ -65,6 +84,8 @@ captchaModal.addEventListener("click", (e) => {
 });
 
 async function submitCaptchaCode() {
+  if (captchaSubmit.disabled || !captchaActiveId) return;
+  const submittedId = captchaActiveId;
   const code = captchaCodeInput.value.trim();
   if (!code) {
     captchaStatus.textContent = t("Please enter the captcha code");
@@ -80,22 +101,27 @@ async function submitCaptchaCode() {
     const res = await fetch("/api/captcha", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ captchaId: captchaActiveId, code }),
+      body: JSON.stringify({ captchaId: submittedId, code }),
     });
     const data = await res.json();
+    if (captchaActiveId !== submittedId) return;
     if (data.success) {
+      submittedCaptchaIds.add(submittedId);
       captchaStatus.textContent = t("Code submitted! Waiting for login...");
       captchaStatus.style.color = "#51cf66";
-      setTimeout(() => closeCaptchaModal(), 1500);
+      captchaCloseTimer = setTimeout(() => {
+        if (captchaActiveId === submittedId) closeCaptchaModal();
+      }, 1500);
     } else {
       captchaStatus.textContent = t("Failed to submit code — challenge expired");
       captchaStatus.style.color = "#ff6b6b";
     }
   } catch (err) {
+    if (captchaActiveId !== submittedId) return;
     captchaStatus.textContent = `Error: ${err.message}`;
     captchaStatus.style.color = "#ff6b6b";
   } finally {
-    captchaSubmit.disabled = false;
+    if (captchaActiveId === submittedId && !submittedCaptchaIds.has(submittedId)) captchaSubmit.disabled = false;
   }
 }
 
@@ -103,8 +129,6 @@ captchaSubmit.addEventListener("click", submitCaptchaCode);
 captchaCodeInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") submitCaptchaCode();
 });
-
-let captchaActiveId = null;
 
 // --- Tabs ---
 // Shared by tab-button clicks and any code that needs to jump to a tab

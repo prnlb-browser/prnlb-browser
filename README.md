@@ -130,3 +130,40 @@ npm run dist:full
 ```
 
 Готовый установщик появится в папке `release/`.
+
+## Torrent action scripts
+
+In **Config → Torrent action**, enable the action, enter one script, optionally enable
+**Refresh Downloaded after successful execution**, and save. Results and Search use
+this action; disabling it restores their ordinary Torrent links. Select a Downloaded
+folder before running a task.
+
+Scripts run locally under the app user's account with Bash on macOS/Linux or
+Windows PowerShell (`powershell.exe`) on Windows. They receive these environment variables:
+
+| Variable | Value |
+| --- | --- |
+| `TORRENT_FILE` | Absolute path to the authenticated, temporary `.torrent` download |
+| `DOWNLOADED_FOLDER` | Absolute Downloaded folder captured when the task started |
+| `TOPIC_URL` | Tracker topic URL |
+| `TOPIC_TITLE` | Topic title |
+
+For example, access the paths as `"$TORRENT_FILE"` and `"$DOWNLOADED_FOLDER"` in Bash,
+or `$env:TORRENT_FILE` and `$env:DOWNLOADED_FOLDER` in PowerShell. The working directory
+is the task's temporary directory. No interactive shell profile is loaded.
+
+Exit code 0 means success. In Bash, use `set -e` or explicitly propagate command failures;
+in PowerShell, terminating errors fail the script, and native programs should have
+failures propagated with `exit $LASTEXITCODE`. The app deletes temporary files after
+the script ends. Copy the torrent to a persistent location before launching a background
+consumer that needs it later, and redirect that process's output if it outlives the script. If refresh must discover finished downloads, the script
+must wait for those downloads before exiting.
+
+Tasks run asynchronously without a timeout. The Config tab badge shows the active
+count and opens the task panel, which contains stages, elapsed time, live stdout/stderr,
+cancellation, and dismissible results. Output retains the latest 64 KB per task;
+history is kept in memory until app exit (up to 50 undismissed tasks). Cancelling stops
+the script process tree and skips refresh; it does not undo work already performed by
+the script. Automatic refresh uses the Downloaded tab’s Refresh progress, status,
+controls, and filtered list update. Manual and automatic Downloaded scans are serialized. A refresh already
+in progress stops at its next cancellation check. Closing the app cancels active tasks.

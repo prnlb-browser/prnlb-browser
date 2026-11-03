@@ -26,6 +26,7 @@ async function discoverTopic(
   filePath: string,
   imagesDir: string,
   emit: SseEmitter,
+  signal?: AbortSignal,
 ): Promise<Omit<DownloadedItem, "id" | "createdAt">> {
   const fileName = path.basename(filePath);
   const size = diskSize(filePath);
@@ -33,6 +34,7 @@ async function discoverTopic(
     app.loadConfig(),
     { query: filenameToSearchQuery(fileName) },
     captchaProgress(emit),
+    signal,
   );
   const best = result.results[0];
   const empty = {
@@ -52,11 +54,12 @@ async function discoverTopic(
   // Crawl the full topic page for details (cast, date, duration, size) and image.
   let details: Awaited<ReturnType<typeof fetchTopicDetails>> | null = null;
   try {
-    details = await fetchTopicDetails(best.topicUrl, app.loadConfig(), emit);
+    details = await fetchTopicDetails(best.topicUrl, app.loadConfig(), emit, signal);
   } catch (err) {
     console.error(`discoverTopic: failed to fetch details for ${best.topicUrl}:`, (err as Error).message);
   }
 
+  signal?.throwIfAborted();
   const postImage = details?.postImage ?? best.postImage ?? null;
   // Cache key is the file path, not the topic URL: two downloaded items can
   // legitimately share the same topic URL (multi-part releases, repacks),
@@ -115,12 +118,34 @@ function refreshExistingFileSizes(app: AppContext, emit: SseEmitter): void {
   }
 }
 
+// Serialize manual and automatic scans so they cannot overwrite the same library.
 export async function scanDownloadedFolder(
+  app: AppContext, folderPath: string, clean: boolean, emit: SseEmitter, signal?: AbortSignal,
+): Promise<void> {
+  const scan = app.downloadedScanQueue.then(() => {
+    signal?.throwIfAborted();
+    return scanDownloadedFolderNow(app, folderPath, clean, emit, signal);
+  });
+  app.downloadedScanQueue = scan.catch(() => {});
+  if (!signal) { await scan; return; }
+  let abort: () => void = () => {};
+  const cancelled = new Promise<never>((_resolve, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+  });
+  try { await Promise.race([scan, cancelled]); }
+  finally { signal.removeEventListener("abort", abort); }
+}
+
+async function scanDownloadedFolderNow(
   app: AppContext,
   folderPath: string,
   clean: boolean,
   emit: SseEmitter,
+  signal?: AbortSignal,
 ): Promise<void> {
+  signal?.throwIfAborted();
   let folderMissing = false;
   try {
     if (!fs.statSync(folderPath).isDirectory()) throw new Error("folderPath is not a directory");
@@ -154,13 +179,14 @@ export async function scanDownloadedFolder(
   }
 
   for (let index = 0; index < files.length; index++) {
+    signal?.throwIfAborted();
     const filePath = files[index]!;
     const fileName = path.basename(filePath);
     emit({ phase: "processing", message: `Searching for "${fileName}"...`, current: index + 1, total: files.length });
 
     let item: Omit<DownloadedItem, "id" | "createdAt">;
     try {
-      item = await discoverTopic(app, filePath, imagesDir, emit);
+      item = await discoverTopic(app, filePath, imagesDir, emit, signal);
     } catch (error) {
       console.error(`Error processing ${fileName}:`, error);
       item = {
@@ -176,6 +202,7 @@ export async function scanDownloadedFolder(
         size: diskSize(filePath),
       };
     }
+    signal?.throwIfAborted();
     store.insert(item);
     emit({
       phase: "itemDone",

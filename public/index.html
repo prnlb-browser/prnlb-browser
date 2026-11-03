@@ -17,7 +17,7 @@
 
     <!-- Tabs -->
     <div class="tabs">
-      <button class="tab active" data-tab="config">⚙️ Config</button>
+      <button class="tab active" data-tab="config">⚙️ Config <span id="torrent-task-badge" hidden></span></button>
       <button class="tab" data-tab="crawl">🚀 Crawl</button>
       <button class="tab" data-tab="results">📊 Results</button>
       <button class="tab" data-tab="search">🔍 Search</button>
@@ -138,6 +138,32 @@
         <button id="btn-refresh-config-tags" class="btn btn-small" type="button">🔄 Refresh</button>
         <div id="config-tags-list" class="config-tags-list" aria-busy="true"></div>
         <div id="config-tags-status" class="status-msg" role="status" aria-live="polite"></div>
+      </div>
+      <div class="card" id="torrent-action-panel">
+        <h2>Torrent action</h2>
+        <p class="card-description">Use a local script when Torrent is clicked in Results or Search. Tasks continue while you use other tabs.</p>
+        <div class="form-row">
+          <label for="cfg-torrent-enabled">Run script instead of downloading torrent</label>
+          <label class="toggle"><input type="checkbox" id="cfg-torrent-enabled" role="switch" /><span class="slider" aria-hidden="true"></span></label>
+        </div>
+        <div class="form-row torrent-script-row">
+          <label for="cfg-torrent-script">Script (PowerShell on Windows, Bash on macOS/Linux)</label>
+          <textarea id="cfg-torrent-script" rows="9" spellcheck="false" placeholder="Enter your script"></textarea>
+        </div>
+        <p class="card-description">Environment variables: TORRENT_FILE, DOWNLOADED_FOLDER, TOPIC_URL, TOPIC_TITLE. Use $TORRENT_FILE in Bash or $env:TORRENT_FILE in PowerShell. Quote paths when passing them to commands.</p>
+        <p class="card-description">The temporary torrent is deleted when the script exits. Copy it first if a background process needs it. Exit code 0 means success; wait for content downloads in your script if refresh should discover them.</p>
+        <div class="form-row">
+          <label for="cfg-torrent-refresh">Refresh Downloaded after successful execution</label>
+          <label class="toggle"><input type="checkbox" id="cfg-torrent-refresh" role="switch" /><span class="slider" aria-hidden="true"></span></label>
+        </div>
+        <div class="actions">
+          <button id="btn-save-torrent" class="btn btn-primary" type="button">Save Torrent action</button>
+          <span id="config-torrent-status" class="status-msg" role="status" aria-live="polite"></span>
+        </div>
+        <h3>Torrent tasks</h3>
+        <p class="card-description">No execution timeout. Output shows the latest 64 KB per task. Task history lasts until the app closes.</p>
+        <div id="torrent-tasks-connection" class="status-msg" role="status"></div>
+        <div id="torrent-tasks"></div>
       </div>
       <div class="card">
         <h2>Model Context Protocol</h2>

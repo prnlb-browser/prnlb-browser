@@ -41,12 +41,14 @@ function setup() {
 test("each panel saves only its own fields and preserves settings saved elsewhere", async () => {
   const cases = [
     ["credentials", "credentials"], ["screen-time", "screenTime"], ["duplicates", "duplicateHiding"],
-    ["delay", "delay"], ["cache", "screenshotCache"], ["mcp", "mcp"], ["crawl", "pagesToScan"],
+    ["torrent", "torrentAction"], ["delay", "delay"], ["cache", "screenshotCache"], ["mcp", "mcp"], ["crawl", "pagesToScan"],
   ];
   for (const [panel, field] of cases) {
     const { element, state } = setup();
     state.saved.downloadedFolder = "/new-folder";
     const before = structuredClone(state.saved);
+    element("cfg-torrent-script").value = "echo changed";
+    element("cfg-torrent-enabled").checked = true;
     element("cfg-username").value = "new-user";
     element("cfg-screen-time-enabled").checked = false;
     element("cfg-duplicate-hiding-enabled").checked = false;

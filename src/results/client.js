@@ -168,7 +168,7 @@ async function loadResults() {
                 <button class="popup-menu-item danger" data-action="delete">🗑 Delete</button>
               </div>
             </div>
-            ${topic.torrentUrl ? `<a class="btn btn-small" href="${esc(topic.torrentUrl)}" target="_blank">⬇ Torrent</a>` : ""}
+            ${renderTorrentButton(topic)}
             ${topic.postImage ? `<button class="btn btn-small" data-action="screens">🖼 Screens</button>` : ""}
             <button class="btn btn-small btn-hide" data-action="toggle-hide">${isHidden ? t("👁 Show") : t("🙈 Hide")}</button>
           </div>
