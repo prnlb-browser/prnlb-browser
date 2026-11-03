@@ -11,6 +11,7 @@ export function getDefaultConfig(): Config {
     delay: { min: 2000, max: 5000 },
     dbPath: "data.db",
     downloadedFolder: "",
+    actressGrouped: false,
     torrentAction: { enabled: false, script: "", refreshAfterSuccess: false },
     screenshotCache: { maxSizeMB: 200 },
     screenTime: { enabled: true },
@@ -35,6 +36,7 @@ export class ConfigStore {
       const { ai: _legacyAi, ...configWithoutAi } = parsed;
       return {
         ...configWithoutAi,
+        actressGrouped: parsed.actressGrouped ?? defaultConfig.actressGrouped,
         screenshotCache: { ...defaultConfig.screenshotCache, ...parsed.screenshotCache },
         screenTime: { ...defaultConfig.screenTime, ...parsed.screenTime },
         duplicateHiding: { ...defaultConfig.duplicateHiding, ...parsed.duplicateHiding },

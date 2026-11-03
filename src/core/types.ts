@@ -8,6 +8,7 @@ export interface Config {
   delay: { min: number; max: number };
   dbPath: string;
   downloadedFolder?: string;
+  actressGrouped?: boolean;
   torrentAction?: { enabled: boolean; script: string; refreshAfterSuccess: boolean };
   // Shared on-disk cache for topic screenshots shown in the "Screens"
   // preview carousel. When a write would push the cache over this limit,

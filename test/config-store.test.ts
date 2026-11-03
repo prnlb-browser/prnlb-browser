@@ -26,6 +26,7 @@ describe("ConfigStore", () => {
       const store = new ConfigStore(root);
       const config = getDefaultConfig();
       config.pagesToScan = 7;
+      config.actressGrouped = true;
       config.downloadedFolder = "/videos";
       store.save(config);
       assert.deepEqual(store.load(), config);
@@ -38,7 +39,7 @@ describe("ConfigStore", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "prnlb-config-"));
     try {
       const store = new ConfigStore(root);
-      const { screenTime: _legacyScreenTime, torrentAction: _legacyTorrentAction, ...legacyConfig } = getDefaultConfig();
+      const { screenTime: _legacyScreenTime, torrentAction: _legacyTorrentAction, actressGrouped: _legacyGrouped, ...legacyConfig } = getDefaultConfig();
       fs.writeFileSync(
         store.path,
         JSON.stringify({ ...legacyConfig, ai: { enabled: true, provider: "ollama" } }),
@@ -46,6 +47,7 @@ describe("ConfigStore", () => {
       );
       const loaded = store.load();
       assert.equal("ai" in loaded, false);
+      assert.equal(loaded.actressGrouped, false);
       assert.deepEqual(loaded.screenshotCache, { maxSizeMB: 200 });
       assert.deepEqual(loaded.screenTime, { enabled: true });
       assert.deepEqual(loaded.torrentAction, { enabled: false, script: "", refreshAfterSuccess: false });

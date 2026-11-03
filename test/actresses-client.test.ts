@@ -49,3 +49,21 @@ test("IAFD lookup without a photo still applies names without downloading", asyn
   assert.deepEqual(state.downloads, []);
   assert.equal(state.context.actressNameInput.value, "Resolved Name");
 });
+
+test("loading actresses restores Grouped from config, defaulting older configs to false", async () => {
+  const source = readFileSync("src/actresses/client.js", "utf8");
+  for (const saved of [{ actressGrouped: true }, { actressGrouped: false }, {}]) {
+    const context = vm.createContext({
+      actressItems: [], actressGroups: [], actressGroupedView: true,
+      actressGroupedToggle: { checked: true },
+      renderActressTiles: () => {}, populateActressFilterOptions: () => {},
+      fetch: async (url: string) => ({ ok: true, json: async () => url === "/api/config" ? saved : [] }),
+      console,
+    });
+    vm.runInContext(source.slice(source.indexOf("async function loadActresses()"),
+      source.indexOf("function actressMatchesSearch(")), context);
+    await vm.runInContext("loadActresses()", context);
+    assert.equal(context.actressGroupedView, saved.actressGrouped ?? false);
+    assert.equal(context.actressGroupedToggle.checked, saved.actressGrouped ?? false);
+  }
+});

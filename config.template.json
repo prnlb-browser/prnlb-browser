@@ -20,6 +20,7 @@
     "max": 5000
   },
   "dbPath": "data.db",
+  "actressGrouped": false,
   "screenshotCache": {
     "maxSizeMB": 200
   },

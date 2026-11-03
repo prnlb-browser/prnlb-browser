@@ -16,7 +16,7 @@ const actressGroupSaveBtn = document.getElementById("actress-group-save");
 
 let actressItems = []; // cached list of all actresses
 let actressGroups = [];
-let actressGroupedView = window.localStorage.getItem("prnlb-actress-grouped") === "true";
+let actressGroupedView = false;
 let draggedActressId = null;
 let suppressNextActressClick = false;
 let actressGroupModalId = null;
@@ -37,10 +37,13 @@ function buildActressImageSrc(cachedFileName, id) {
 
 async function loadActresses() {
   try {
-    const [actressRes, groupRes] = await Promise.all([fetch("/api/actresses"), fetch("/api/actresses/groups")]);
-    if (!actressRes.ok || !groupRes.ok) return;
+    const [actressRes, groupRes, configRes] = await Promise.all([
+      fetch("/api/actresses"), fetch("/api/actresses/groups"), fetch("/api/config"),
+    ]);
+    if (!actressRes.ok || !groupRes.ok || !configRes.ok) return;
     actressItems = await actressRes.json();
     actressGroups = await groupRes.json();
+    actressGroupedView = (await configRes.json()).actressGrouped ?? false;
     actressGroupedToggle.checked = actressGroupedView;
     renderActressTiles();
     populateActressFilterOptions();
@@ -233,10 +236,22 @@ actressGroupNameInput.addEventListener("keydown", (e) => {
     saveActressGroup();
   }
 });
-actressGroupedToggle.addEventListener("change", () => {
+actressGroupedToggle.addEventListener("change", async () => {
+  const previous = actressGroupedView;
   actressGroupedView = actressGroupedToggle.checked;
-  window.localStorage.setItem("prnlb-actress-grouped", String(actressGroupedView));
+  actressGroupedToggle.disabled = true;
   renderActressTiles();
+  try {
+    await saveConfigPatch({ actressGrouped: actressGroupedView });
+    if (config) config.actressGrouped = actressGroupedView;
+  } catch (err) {
+    actressGroupedView = previous;
+    actressGroupedToggle.checked = previous;
+    renderActressTiles();
+    alert(err.message);
+  } finally {
+    actressGroupedToggle.disabled = false;
+  }
 });
 
 actressContainer.addEventListener("click", (e) => {

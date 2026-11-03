@@ -191,3 +191,49 @@ test("saving duplicate settings refreshes the current Search results with the sa
   assert.equal(context.config.duplicateHiding.enabled, false);
   assert.equal(context.config.duplicateHiding.preferredQuality, "2160p");
 });
+
+function setupGroupedToggle() {
+  const state = setup();
+  const errors: string[] = [];
+  const source = readFileSync("src/actresses/client.js", "utf8");
+  state.context.renderActressTiles = () => {};
+  state.context.alert = (message: string) => errors.push(message);
+  vm.runInContext(`
+    const actressGroupedToggle = document.getElementById("actress-grouped-toggle");
+    let actressGroupedView = false;
+  `, state.context);
+  vm.runInContext(source.slice(source.indexOf('actressGroupedToggle.addEventListener("change"'),
+    source.indexOf('actressContainer.addEventListener("click"')), state.context);
+  return { ...state, errors };
+}
+
+test("Grouped toggle persists both values and preserves simultaneous config saves", async () => {
+  const { element, state, context } = setupGroupedToggle();
+  state.saved.downloadedFolder = "/latest-folder";
+  element("actress-grouped-toggle").checked = true;
+  element("cfg-username").value = "saved-user";
+  await Promise.all([
+    element("actress-grouped-toggle").handlers.change(),
+    element("btn-save-credentials").handlers.click(),
+  ]);
+  assert.equal(state.saved.actressGrouped, true);
+  assert.equal(context.config.actressGrouped, true);
+  assert.equal(state.saved.credentials.username, "saved-user");
+  assert.equal(state.saved.downloadedFolder, "/latest-folder");
+  element("actress-grouped-toggle").checked = false;
+  await element("actress-grouped-toggle").handlers.change();
+  assert.equal(state.saved.actressGrouped, false);
+  assert.equal(element("actress-grouped-toggle").disabled, false);
+});
+
+test("Grouped toggle restores its previous value when saving fails", async () => {
+  const { element, state, context, errors } = setupGroupedToggle();
+  state.saveOk = false;
+  element("actress-grouped-toggle").checked = true;
+  await element("actress-grouped-toggle").handlers.change();
+  assert.equal(state.saved.actressGrouped, false);
+  assert.equal(element("actress-grouped-toggle").checked, false);
+  assert.equal(element("actress-grouped-toggle").disabled, false);
+  assert.equal(vm.runInContext("actressGroupedView", context), false);
+  assert.deepEqual(errors, ["Save failed"]);
+});

@@ -121,11 +121,9 @@ btnAddForum.addEventListener("click", () => {
   renderForums();
 });
 
-// Read the latest saved settings and replace only this panel's fields. Serialize
-// saves so two panels saved together cannot overwrite each other's changes.
-async function saveConfigPanel(panel) {
-  if (!config) throw new Error(t("Settings are still loading. Please try again."));
-  const patch = collectConfigPanel(panel);
+// Read the latest saved settings and replace only the supplied fields. Serialize
+// saves so changes made together cannot overwrite each other.
+async function saveConfigPatch(patch) {
   const save = configSaveQueue.then(async () => {
     const latest = await fetch("/api/config");
     if (!latest.ok) throw new Error(t("Failed to load config"));
@@ -139,19 +137,25 @@ async function saveConfigPanel(panel) {
       const error = await res.json().catch(() => ({}));
       throw new Error(error.error || t("Save failed"));
     }
-    if (panel === "duplicates") {
-      config.duplicateHiding = patch.duplicateHiding;
-      if (lastSearchResults.length) applySearchDuplicateHiding();
-    }
-    if (panel === "torrent") config.torrentAction = patch.torrentAction;
-    if (panel === "screen-time") {
-      config.screenTime = patch.screenTime;
-      updateScreenTimeVisibility();
-    }
-    if (panel === "mcp") { config.mcp = patch.mcp; updateMcpEndpoint(); }
   });
   configSaveQueue = save.catch(() => {});
   await save;
+}
+
+async function saveConfigPanel(panel) {
+  if (!config) throw new Error(t("Settings are still loading. Please try again."));
+  const patch = collectConfigPanel(panel);
+  await saveConfigPatch(patch);
+  if (panel === "duplicates") {
+    config.duplicateHiding = patch.duplicateHiding;
+    if (lastSearchResults.length) applySearchDuplicateHiding();
+  }
+  if (panel === "torrent") config.torrentAction = patch.torrentAction;
+  if (panel === "screen-time") {
+    config.screenTime = patch.screenTime;
+    updateScreenTimeVisibility();
+  }
+  if (panel === "mcp") { config.mcp = patch.mcp; updateMcpEndpoint(); }
 }
 
 for (const panel of ["credentials", "duplicates", "delay", "cache", "torrent"]) {
