@@ -21,6 +21,7 @@
   },
   "dbPath": "data.db",
   "actressGrouped": false,
+  "packScreenshotMatching": "html",
   "screenshotCache": {
     "maxSizeMB": 200
   },

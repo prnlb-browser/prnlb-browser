@@ -6,7 +6,8 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { DownloadedStore } from "./store.js";
 import type { PackFile } from "./pack-types.js";
-import type { DownloadedItem } from "../core/types.js";
+import { extractPackOcrFiles } from "./pack-ocr.js";
+import type { Config, DownloadedItem } from "../core/types.js";
 import type { Page } from "playwright-core";
 import { launchChromium } from "../core/browser.js";
 import { downloadAndCacheImage } from "../core/images/downloader.js";
@@ -146,7 +147,7 @@ export async function extractPackTopicFiles(page: Page): Promise<PackTopicFile[]
   return parsePackTopicSections(sections);
 }
 
-async function topicFiles(topicUrl: string, signal?: AbortSignal): Promise<PackTopicFile[]> {
+async function topicFiles(topicUrl: string, mode: "html" | "ocr", imagesDir: string, signal?: AbortSignal): Promise<PackTopicFile[]> {
   const browser = await launchChromium({ headless: true });
   const close = () => { void browser.close().catch(() => {}); };
   signal?.addEventListener("abort", close, { once: true });
@@ -154,16 +155,18 @@ async function topicFiles(topicUrl: string, signal?: AbortSignal): Promise<PackT
     signal?.throwIfAborted();
     const page = await browser.newPage();
     await page.goto(topicUrl, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    return await extractPackTopicFiles(page);
+    return mode === "ocr" ? await extractPackOcrFiles(page, imagesDir, signal) : await extractPackTopicFiles(page);
   } finally { signal?.removeEventListener("abort", close); await browser.close(); }
 }
 
 export async function getPackFiles(
   store: DownloadedStore, item: DownloadedItem, onFile?: (file: PackFile) => void,
-  signal?: AbortSignal, onlyFilePath?: string,
+  signal?: AbortSignal, onlyFilePath?: string, matching: Config["packScreenshotMatching"] = "html", refresh = false,
 ): Promise<PackFile[]> {
   signal?.throwIfAborted();
-  const keyFor = (file: PackFile) => createHash("sha256").update(JSON.stringify([PACK_PREVIEW_VERSION, file.filePath, file.sizeBytes, file.mtimeMs, item.topicUrl])).digest("hex");
+  const mode = matching === "ocr" ? "ocr" : "html";
+  const previewVersion = `${PACK_PREVIEW_VERSION}:${mode}`;
+  const keyFor = (file: PackFile) => createHash("sha256").update(JSON.stringify([previewVersion, file.filePath, file.sizeBytes, file.mtimeMs, item.topicUrl])).digest("hex");
   const paths = findVideoFiles(item.filePath).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const existingPaths = new Set(paths);
   const oldFiles = store.getPackFiles(item.id);
@@ -174,22 +177,26 @@ export async function getPackFiles(
     const stat = fs.statSync(filePath);
     const file = store.upsertPackFile(item.id, { name: path.relative(item.filePath, filePath), filePath,
       size: formatFileSize(stat.size), sizeBytes: stat.size, mtimeMs: stat.mtimeMs });
-    if (!file.imageOverride && file.preparedKey !== keyFor(file)) {
-      return store.updatePackFile(file.id, { cachedImage: null, screenshotUrl: null })!;
+    if ((!onlyFilePath || file.filePath === onlyFilePath) && !file.imageOverride && (refresh || file.preparedKey !== keyFor(file))) {
+      return store.updatePackFile(file.id, { cachedImage: null, screenshotUrl: null, preparedKey: null })!;
     }
     return file;
   }).filter((file) => !onlyFilePath || file.filePath === onlyFilePath);
   for (const file of files) onFile?.(file);
   const imagesDir = prepareImagesDirectory(path.dirname(item.filePath));
-  const needsPreparation = (file: PackFile) => file.preparedKey !== keyFor(file)
+  const needsPreparation = (file: PackFile) => refresh || file.preparedKey !== keyFor(file)
     || !!file.cachedImage && !fs.existsSync(path.join(imagesDir, file.cachedImage));
-  const mappingPath = path.join(imagesDir, createHash("sha256").update(JSON.stringify([PACK_PREVIEW_VERSION, item.filePath, item.topicUrl])).digest("hex") + ".json");
+  const mappingPath = path.join(imagesDir, createHash("sha256").update(JSON.stringify([previewVersion, item.filePath, item.topicUrl])).digest("hex") + ".json");
   let mappings: PackTopicFile[] = [];
   if (item.topicUrl && files.some(needsPreparation)) {
-    try { mappings = JSON.parse(fs.readFileSync(mappingPath, "utf8")) as PackTopicFile[]; }
-    catch {
+    let cached = false;
+    if (!refresh) {
+      try { mappings = JSON.parse(fs.readFileSync(mappingPath, "utf8")) as PackTopicFile[]; cached = true; }
+      catch { /* Fetch uncached topic mappings below. */ }
+    }
+    if (!cached) {
       try {
-        mappings = await topicFiles(item.topicUrl, signal);
+        mappings = await topicFiles(item.topicUrl, mode, imagesDir, signal);
         fs.writeFileSync(mappingPath, JSON.stringify(mappings));
       } catch { signal?.throwIfAborted(); /* Local videos remain available offline. */ }
     }
@@ -219,7 +226,7 @@ export async function getPackFiles(
       const video = data.streams?.find((stream) => stream.codec_type === "video");
       width = video?.width ?? null; height = video?.height ?? null;
     } catch { signal?.throwIfAborted(); /* ffprobe is optional. */ }
-    let cachedImage = file.imageOverride ? file.cachedImage : fs.existsSync(previewPath) ? preview : null;
+    let cachedImage = file.imageOverride ? file.cachedImage : !match?.image && fs.existsSync(previewPath) ? preview : null;
     if (!file.imageOverride && !cachedImage && match?.image) {
       // Existing bytes may be reused by source URL, never by the previous file assignment.
       const previous = oldFiles.find((old) => !old.imageOverride && old.screenshotUrl === match.image

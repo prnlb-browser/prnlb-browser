@@ -29,3 +29,30 @@ test("pack sorts use numeric values and keep missing characteristics last", () =
   assert.deepEqual(filter({ sort: "sizeBytes", direction: "desc" }), [2, 1, 3]);
   assert.deepEqual(filter({ sort: "mtimeMs", direction: "desc" }), [3, 1, 2]);
 });
+
+test("opening a playlist loads saved files and its Refresh button requests matching", async () => {
+  const requests: string[] = [];
+  const handlers = new Map<string, () => Promise<void>>();
+  const source = readFileSync("src/downloaded/pack-client.js", "utf8");
+  const context = vm.createContext({
+    AbortController, TextDecoder, Map,
+    downloadedPackController: null, activeDownloadedPack: null, downloadedPackFiles: new Map(),
+    packFileStatus: { textContent: "" }, packDialog: { open: true },
+    renderDownloadedPackFiles: () => {}, refreshPackTagOptions: async () => {},
+    t: (text: string) => text,
+    document: { getElementById: (id: string) => ({ textContent: "", addEventListener: (_event: string, handler: () => Promise<void>) => handlers.set(id, handler) }) },
+    fetch: async (url: string) => {
+      requests.push(url);
+      return { ok: true, body: { getReader: () => ({ read: async () => ({ done: true }) }) } };
+    },
+  });
+  vm.runInContext(source.slice(source.indexOf("async function openDownloadedPack("), source.indexOf("async function mutatePackFile(")), context);
+  const refreshHandler = source.split("\n").find((line) => line.startsWith('document.getElementById("pack-refresh")'))!;
+  vm.runInContext(refreshHandler, context);
+  await vm.runInContext('openDownloadedPack({ id: 7, fileName: "Pack" })', context);
+  await handlers.get("pack-refresh")!();
+  assert.deepEqual(requests, [
+    "/api/downloaded/pack-files?id=7&stream=1",
+    "/api/downloaded/pack-files?id=7&stream=1&refresh=1",
+  ]);
+});

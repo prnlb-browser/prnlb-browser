@@ -72,6 +72,11 @@ export const handleConfigRoutes: RouteHandler = async ({ req, res, url, method, 
 
   if (url.pathname === "/api/config" && method === "PUT") {
     const config = await readJson<Config>(req);
+    if (config.packScreenshotMatching !== undefined && config.packScreenshotMatching !== "html" && config.packScreenshotMatching !== "ocr") {
+      json(res, { error: "Choose HTML parsing or OCR for pack screenshot matching" }, 400);
+      return true;
+    }
+    config.packScreenshotMatching ??= "html";
     // LAN sharing has its own validated lifecycle endpoint.
     config.lanSharing = app.loadConfig().lanSharing;
     try {

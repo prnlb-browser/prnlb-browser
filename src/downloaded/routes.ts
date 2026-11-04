@@ -208,13 +208,15 @@ export const handleDownloadedRoutes: RouteHandler = async ({ req, res, url, meth
   if (url.pathname === "/api/downloaded/pack-files" && method === "GET") {
     const item = store.getById(Number(url.searchParams.get("id")));
     if (!item || item.kind !== "pack") { json(res, { error: "Pack not found" }, 404); return true; }
+    const refresh = url.searchParams.get("refresh") === "1";
     if (url.searchParams.get("stream") === "1") {
       await streamDownloadedScan(res, async (emit, signal) => {
-        await getPackFiles(store, item, (file) => emit({ phase: "file", file }), signal);
+        if (refresh) await getPackFiles(store, item, (file) => emit({ phase: "file", file }), signal, undefined, app.loadConfig().packScreenshotMatching, true);
+        else for (const file of store.getPackFiles(item.id)) emit({ phase: "file", file });
         emit({ phase: "done" });
       });
     } else {
-      try { json(res, { files: await getPackFiles(store, item) }); }
+      try { json(res, { files: refresh ? await getPackFiles(store, item, undefined, undefined, undefined, app.loadConfig().packScreenshotMatching, true) : store.getPackFiles(item.id) }); }
       catch (error) { json(res, { error: error instanceof Error ? error.message : "Unable to read pack" }, 400); }
     }
     return true;
@@ -255,7 +257,7 @@ export const handleDownloadedRoutes: RouteHandler = async ({ req, res, url, meth
         ...(body.removeScreenshot === true ? { imageOverride: 1, cachedImage: null, screenshotUrl: null } : {}),
         ...(body.resetScreenshot === true ? { imageOverride: 0, cachedImage: null, preparedKey: null, screenshotUrl: null } : {}),
       });
-      if (body.resetScreenshot === true) await getPackFiles(store, pack, undefined, undefined, file.filePath);
+      if (body.resetScreenshot === true) await getPackFiles(store, pack, undefined, undefined, file.filePath, app.loadConfig().packScreenshotMatching, true);
       json(res, { file: store.getPackFile(file.id) });
     } catch (error) { json(res, { error: error instanceof Error ? error.message : "Unable to update pack file" }, 400); }
     return true;

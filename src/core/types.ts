@@ -14,6 +14,7 @@ export interface Config {
   // preview carousel. When a write would push the cache over this limit,
   // the oldest (by last-read time) files are deleted first. 0 disables it.
   screenshotCache: { maxSizeMB: number };
+  packScreenshotMatching?: "html" | "ocr";
   screenTime: { enabled: boolean };
   duplicateHiding: { enabled: boolean; preferredQuality: "1080p" | "2160p" | "720p" };
   mcp: { enabled: boolean; port?: number };

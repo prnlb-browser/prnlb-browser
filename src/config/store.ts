@@ -14,6 +14,7 @@ export function getDefaultConfig(): Config {
     actressGrouped: false,
     torrentAction: { enabled: false, script: "", refreshAfterSuccess: false },
     screenshotCache: { maxSizeMB: 200 },
+    packScreenshotMatching: "html",
     screenTime: { enabled: true },
     duplicateHiding: { enabled: true, preferredQuality: "1080p" },
     mcp: { enabled: false, port: 3002 },
@@ -36,6 +37,7 @@ export class ConfigStore {
       const { ai: _legacyAi, ...configWithoutAi } = parsed;
       return {
         ...configWithoutAi,
+        packScreenshotMatching: parsed.packScreenshotMatching === "ocr" ? "ocr" : "html",
         actressGrouped: parsed.actressGrouped ?? defaultConfig.actressGrouped,
         screenshotCache: { ...defaultConfig.screenshotCache, ...parsed.screenshotCache },
         screenTime: { ...defaultConfig.screenTime, ...parsed.screenTime },

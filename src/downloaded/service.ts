@@ -304,7 +304,7 @@ export async function prepareDownloadedPack(
   await getPackFiles(app.getDownloadedStore(), item, (file) => {
     if (!file.preparedKey) return;
     emit({ phase: "processing", message: `Prepared: ${file.name}`, current: ++prepared });
-  }, signal);
+  }, signal, undefined, app.loadConfig().packScreenshotMatching, true);
 }
 
 export async function fetchTopicTitle(topicUrl: string): Promise<string | null> {

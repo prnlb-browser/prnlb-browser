@@ -2,6 +2,12 @@
 
 const UI_TRANSLATIONS = {
   ru: {
+    "Pack screenshots": "Скриншоты файлов пака",
+    "Screenshot matching": "Сопоставление скриншотов",
+    "HTML parsing (default)": "Разбор HTML (по умолчанию)",
+    "Save screenshot matching": "Сохранить способ сопоставления",
+    "Match screenshots using the topic HTML or filenames read from the top of each image. OCR runs locally and takes longer. Unmatched files use a local video frame.": "Сопоставление по HTML темы или именам файлов в верхней части изображений. OCR работает локально и занимает больше времени. Если совпадений нет, используется кадр видео.",
+    "Matching runs when a pack is added or explicitly refreshed. Opening a playlist uses saved previews. Manually selected images are preserved.": "Сопоставление выполняется при добавлении или явном обновлении пака. При открытии списка используются сохранённые превью. Изображения, выбранные вручную, сохраняются.",
     "Torrent action": "Действие Torrent",
     "Use a local script when Torrent is clicked in Results or Search. Tasks continue while you use other tabs.": "Запускайте локальный скрипт по кнопке Torrent в результатах или поиске. Задачи продолжаются при переходе на другие вкладки.",
     "Run script instead of downloading torrent": "Запускать скрипт вместо скачивания торрента",

@@ -124,6 +124,22 @@
         </div>
       </div>
       <div class="card">
+        <h2>Pack screenshots</h2>
+        <p class="card-description">Match screenshots using the topic HTML or filenames read from the top of each image. OCR runs locally and takes longer. Unmatched files use a local video frame.</p>
+        <div class="form-row">
+          <label for="cfg-pack-screenshot-matching">Screenshot matching</label>
+          <select id="cfg-pack-screenshot-matching">
+            <option value="html">HTML parsing (default)</option>
+            <option value="ocr">OCR</option>
+          </select>
+        </div>
+        <p class="card-description">Matching runs when a pack is added or explicitly refreshed. Opening a playlist uses saved previews. Manually selected images are preserved.</p>
+        <div class="actions">
+          <button id="btn-save-pack-screenshots" class="btn btn-primary" type="button">Save screenshot matching</button>
+          <span id="config-pack-screenshots-status" class="status-msg" role="status" aria-live="polite"></span>
+        </div>
+      </div>
+      <div class="card">
         <h2>Screenshot Cache</h2>
         <p class="card-description">The saved limit applies to subsequent screenshot requests. Cache cleanup runs when a screenshot is cached.</p>
         <div class="form-row">

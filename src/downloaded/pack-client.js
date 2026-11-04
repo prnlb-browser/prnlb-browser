@@ -82,7 +82,7 @@ async function refreshPackTagOptions() {
   packTagFilter.setKnownTags(allKnownTags);
 }
 
-async function openDownloadedPack(item) {
+async function openDownloadedPack(item, refresh = false) {
   downloadedPackController?.abort();
   const controller = new AbortController();
   downloadedPackController = controller;
@@ -94,7 +94,7 @@ async function openDownloadedPack(item) {
   if (!packDialog.open) packDialog.showModal();
   refreshPackTagOptions().catch(() => {});
   try {
-    const response = await fetch(`/api/downloaded/pack-files?id=${item.id}&stream=1`, { signal: controller.signal });
+    const response = await fetch(`/api/downloaded/pack-files?id=${item.id}&stream=1${refresh ? "&refresh=1" : ""}`, { signal: controller.signal });
     if (!response.ok) throw new Error((await response.json()).error);
     const reader = response.body.getReader(), decoder = new TextDecoder();
     let buffer = "";
@@ -199,7 +199,7 @@ packFileBody.addEventListener("click", async (event) => {
 });
 
 for (const input of Object.values(packControls)) input.addEventListener("input", renderDownloadedPackFiles);
-document.getElementById("pack-refresh").addEventListener("click", () => openDownloadedPack(activeDownloadedPack));
+document.getElementById("pack-refresh").addEventListener("click", () => openDownloadedPack(activeDownloadedPack, true));
 
 async function applyPackFileImage() {
   const file = downloadedPackFiles.get(packEditingFileId);
