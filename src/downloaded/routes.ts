@@ -7,7 +7,7 @@ import type { RouteHandler } from "../core/server/router.js";
 import { json, readJson, startSse, type SseEmitter } from "../core/server/http.js";
 import { fetchTopicDetails } from "../search/scraper.js";
 import { downloadAndCacheImage } from "../core/images/downloader.js";
-import { enrichItemsWithFileStats, formatFileSize, prepareImagesDirectory, validateDownloadedFile, validateDownloadedPack } from "./scanner.js";
+import { findNewVideoFolders, enrichItemsWithFileStats, formatFileSize, prepareImagesDirectory, validateDownloadedFile, validateDownloadedPack } from "./scanner.js";
 import { addDownloadedPack, addDownloadedFile, fetchTopicTitle, refreshDownloadedItem, prepareDownloadedPack, scanDownloadedFolder } from "./service.js";
 import type { DownloadedItem } from "../core/types.js";
 import { getPackFiles, editPackScreenshot, parsePackDuration } from "./pack.js";
@@ -276,15 +276,27 @@ export const handleDownloadedRoutes: RouteHandler = async ({ req, res, url, meth
     return true;
   }
 
+  if (url.pathname === "/api/downloaded/refresh-folders" && method === "POST") {
+    const { folderPath } = await readJson<{ folderPath: string }>(req);
+    const validation = validateFolderPath(folderPath, { allowMissing: true });
+    if (!validation.ok) { json(res, { error: validation.reason }, 400); return true; }
+    json(res, { folders: findNewVideoFolders(validation.absolutePath, store.getAll()) });
+    return true;
+  }
+
   // POST /api/downloaded/scan-incremental — remove missing files and scan new files
   if (url.pathname === "/api/downloaded/scan-incremental" && method === "POST") {
-    const { folderPath } = await readJson<{ folderPath: string }>(req);
+    const { folderPath, packFolders = [] } = await readJson<{ folderPath: string; packFolders?: unknown }>(req);
     const validation = validateFolderPath(folderPath, { allowMissing: true });
     if (!validation.ok) {
       json(res, { error: validation.reason }, 400);
       return true;
     }
-    await streamDownloadedScan(res, (emit, signal) => scanDownloadedFolder(app, validation.absolutePath, false, emit, signal));
+    if (!Array.isArray(packFolders) || packFolders.some((folder) => typeof folder !== "string" ||
+      !validateDownloadedPack(folder, validation.absolutePath).ok)) {
+      json(res, { error: "Invalid pack folders" }, 400); return true;
+    }
+    await streamDownloadedScan(res, (emit, signal) => scanDownloadedFolder(app, validation.absolutePath, false, emit, signal, packFolders));
     return true;
   }
 

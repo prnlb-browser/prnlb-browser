@@ -1480,3 +1480,8 @@ textarea { resize: vertical; min-height: 5rem; }
 #pack-image-hover { position: fixed; inset: auto; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); pointer-events: none; box-shadow: 0 8px 28px #000a; }
 #pack-image-hover img { display: block; max-width: min(75vw, 900px); max-height: min(80vh, 700px); object-fit: contain; }
 @media (max-width: 700px) { .pack-preview { width: 120px; height: 100px; } }
+
+.downloaded-folder-strategy { margin: auto; padding: 0; border: 0; background: transparent; color: var(--text); width: min(600px, 92vw); }
+.downloaded-folder-strategy::backdrop { background: #000a; }
+.downloaded-folder-strategy .downloaded-folder-name { overflow-wrap: anywhere; font-weight: bold; }
+.downloaded-folder-strategy .modal-footer { flex-wrap: wrap; }

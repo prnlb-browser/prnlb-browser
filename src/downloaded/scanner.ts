@@ -127,3 +127,22 @@ export function isInsidePack(filePath: string, packPath: string): boolean {
   const relative = path.relative(packPath, filePath);
   return !!relative && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
+
+// Parents precede children so choosing a pack can suppress all nested prompts.
+export function findNewVideoFolders(
+  root: string, items: readonly { filePath: string; kind?: string }[],
+): { folderPath: string; relativePath: string }[] {
+  if (!fs.existsSync(root)) return [];
+  const packs = items.filter((item) => item.kind === "pack").map((item) => item.filePath);
+  const known = new Set(items.map((item) => item.filePath));
+  const folders = new Set<string>();
+  for (const file of findVideoFiles(root, packs)) {
+    if (known.has(file)) continue;
+    for (let dir = path.dirname(file); isInsidePack(dir, root); dir = path.dirname(dir)) {
+      // Folders already represented by library items are not new folders.
+      if (!items.some((item) => item.filePath === dir || isInsidePack(item.filePath, dir))) folders.add(dir);
+    }
+  }
+  return [...folders].sort((a, b) => a.split(path.sep).length - b.split(path.sep).length || a.localeCompare(b))
+    .map((folderPath) => ({ folderPath, relativePath: path.relative(root, folderPath) }));
+}

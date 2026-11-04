@@ -245,6 +245,50 @@ function syncTorrentDownloadedRefreshes(tasks) {
   }
 }
 
+function askDownloadedFolderStrategy(folder) {
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "downloaded-folder-strategy";
+    dialog.innerHTML = `<form method="dialog" class="modal-content">
+      <div class="modal-header"><h3>${t("Add new video folder")}</h3></div>
+      <div class="modal-body">
+        <p class="downloaded-folder-name"></p>
+        <p>${t("Add this folder as one pack, or add its videos as separate topics?")}</p>
+        <label><input type="checkbox" name="remember"> ${t("Do not ask for others during this refresh")}</label>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" value="cancel">${t("Cancel")}</button>
+        <button class="btn" value="separate">${t("Separate topics")}</button>
+        <button class="btn btn-primary" value="pack">${t("Add as pack")}</button>
+      </div>
+    </form>`;
+    dialog.querySelector(".downloaded-folder-name").textContent = folder.folderPath;
+    dialog.addEventListener("close", () => {
+      const strategy = dialog.returnValue;
+      const remember = dialog.querySelector('[name="remember"]').checked;
+      dialog.remove();
+      resolve(strategy === "pack" || strategy === "separate" ? { strategy, remember } : null);
+    }, { once: true });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  });
+}
+
+async function chooseDownloadedRefreshPacks(folders, ask = askDownloadedFolderStrategy) {
+  const packs = [];
+  let remembered = null;
+  for (const folder of folders) {
+    // relativePath uses the server platform's separator, which can differ from the browser's.
+    if (packs.some((pack) => folder.folderPath.startsWith(pack.folderPath +
+      (pack.folderPath.includes("\\") ? "\\" : "/")))) continue;
+    const choice = remembered || await ask(folder);
+    if (!choice) return null;
+    if (choice.remember) remembered = choice;
+    if (choice.strategy === "pack") packs.push(folder);
+  }
+  return packs.map((folder) => folder.folderPath);
+}
+
 async function scanFolder(folderPath, mode, searchTopic = true) {
   if (isScanning) return;
   beginDownloadedScan(mode);
@@ -252,10 +296,26 @@ async function scanFolder(folderPath, mode, searchTopic = true) {
   const endpoint = `/api/downloaded/${mode}`;
 
   try {
+    let packFolders = [];
+    if (mode === "scan-incremental") {
+      const response = await fetch("/api/downloaded/refresh-folders", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folderPath }),
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || `Request failed (${response.status})`);
+      }
+      packFolders = await chooseDownloadedRefreshPacks((await response.json()).folders);
+      if (packFolders === null) {
+        showStatus(downloadedStatus, t("Cancelled"), false);
+        return;
+      }
+    }
     const res = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(mode === "add-file" ? { filePath: folderPath, searchTopic } : { folderPath, searchTopic }),
+      body: JSON.stringify(mode === "add-file" ? { filePath: folderPath, searchTopic } : { folderPath, searchTopic, packFolders }),
     });
 
     if (!res.ok) {

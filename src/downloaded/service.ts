@@ -121,9 +121,9 @@ function refreshExistingFileSizes(app: AppContext, emit: SseEmitter): void {
 
 // Serialize manual and automatic scans so they cannot overwrite the same library.
 export async function scanDownloadedFolder(
-  app: AppContext, folderPath: string, clean: boolean, emit: SseEmitter, signal?: AbortSignal,
+  app: AppContext, folderPath: string, clean: boolean, emit: SseEmitter, signal?: AbortSignal, packFolders: readonly string[] = [],
 ): Promise<void> {
-  await queueDownloadedScan(app, (scanSignal) => scanDownloadedFolderNow(app, folderPath, clean, emit, scanSignal), signal);
+  await queueDownloadedScan(app, (scanSignal) => scanDownloadedFolderNow(app, folderPath, clean, emit, scanSignal, packFolders), signal);
 }
 
 async function queueDownloadedScan(
@@ -156,6 +156,7 @@ async function scanDownloadedFolderNow(
   clean: boolean,
   emit: SseEmitter,
   signal?: AbortSignal,
+  packFolders: readonly string[] = [],
 ): Promise<void> {
   signal?.throwIfAborted();
   let folderMissing = false;
@@ -178,6 +179,14 @@ async function scanDownloadedFolderNow(
     return;
   }
 
+  if (!clean) {
+    for (const packFolder of packFolders) {
+      signal?.throwIfAborted();
+      await addDownloadedPackNow(app, packFolder, (event) => {
+        if (typeof event !== "object" || event === null || !("phase" in event) || event.phase !== "done") emit(event);
+      }, signal);
+    }
+  }
   const packs = store.getAll().filter((item) => item.kind === "pack");
   // Pack previews and topic mappings can share this cache with standalone files.
   const imagesDir = prepareImagesDirectory(folderPath, clean && packs.length === 0);
@@ -188,7 +197,7 @@ async function scanDownloadedFolderNow(
   emit({ phase: "scan", message: `Found ${files.length} ${clean ? "video" : "new video"} file(s)` });
 
   if (files.length === 0) {
-    emit({ phase: "done", message: clean ? "Scan complete — 0 video file(s) processed" : "No new files found", items: store.getAll() });
+    emit({ phase: "done", message: clean ? "Scan complete — 0 video file(s) processed" : packFolders.length ? "Refresh complete — packs added" : "No new files found", items: store.getAll() });
     return;
   }
 
@@ -262,37 +271,43 @@ export async function addDownloadedPack(
   app: AppContext, folderPath: string, emit: SseEmitter, signal?: AbortSignal, searchTopic = true,
 ): Promise<void> {
   await queueDownloadedScan(app, async (scanSignal) => {
-    const validation = validateDownloadedPack(folderPath, app.loadConfig().downloadedFolder);
-    if (!validation.ok) throw new Error(validation.reason);
-    const store = app.getDownloadedStore();
-    if (store.exists(folderPath)) {
-      emit({ phase: "done", message: "Pack is already in the library", items: store.getAll() });
-      return;
-    }
-    if (store.getAll().some((item) => item.kind === "pack" &&
-      (isInsidePack(folderPath, item.filePath) || isInsidePack(item.filePath, folderPath)))) {
-      throw new Error("Pack overlaps an existing pack");
-    }
-    const imagesDir = prepareImagesDirectory(path.dirname(folderPath));
-    let item: Omit<DownloadedItem, "id" | "createdAt"> = {
-      filePath: folderPath, fileName: path.basename(folderPath), kind: "pack", title: null,
-      topicUrl: null, postImage: null, cachedImage: null, starring: null,
-      productionDate: null, duration: null, size: diskSize(folderPath),
-    };
-    if (searchTopic) {
-      emit({ phase: "processing", message: `Searching for "${item.fileName}"...` });
-      try { item = { ...await discoverTopic(app, folderPath, imagesDir, emit, scanSignal), kind: "pack" }; }
-      catch { scanSignal.throwIfAborted(); }
-    }
-    scanSignal.throwIfAborted();
-    store.insert(item);
-    for (const child of store.getAll()) {
-      if (isInsidePack(child.filePath, folderPath)) store.deleteById(child.id);
-    }
-    const saved = store.getAll().find((entry) => entry.filePath === folderPath)!;
-    await prepareDownloadedPack(app, saved, emit, scanSignal);
-    emit({ phase: "done", message: "Pack added", items: store.getAll() });
+    await addDownloadedPackNow(app, folderPath, emit, scanSignal, searchTopic);
   }, signal);
+}
+
+async function addDownloadedPackNow(
+  app: AppContext, folderPath: string, emit: SseEmitter, signal?: AbortSignal, searchTopic = true,
+): Promise<void> {
+  const validation = validateDownloadedPack(folderPath, app.loadConfig().downloadedFolder);
+  if (!validation.ok) throw new Error(validation.reason);
+  const store = app.getDownloadedStore();
+  if (store.exists(folderPath)) {
+    emit({ phase: "done", message: "Pack is already in the library", items: store.getAll() });
+    return;
+  }
+  if (store.getAll().some((item) => item.kind === "pack" &&
+    (isInsidePack(folderPath, item.filePath) || isInsidePack(item.filePath, folderPath)))) {
+    throw new Error("Pack overlaps an existing pack");
+  }
+  const imagesDir = prepareImagesDirectory(path.dirname(folderPath));
+  let item: Omit<DownloadedItem, "id" | "createdAt"> = {
+    filePath: folderPath, fileName: path.basename(folderPath), kind: "pack", title: null,
+    topicUrl: null, postImage: null, cachedImage: null, starring: null,
+    productionDate: null, duration: null, size: diskSize(folderPath),
+  };
+  if (searchTopic) {
+    emit({ phase: "processing", message: `Searching for "${item.fileName}"...` });
+    try { item = { ...await discoverTopic(app, folderPath, imagesDir, emit, signal), kind: "pack" }; }
+    catch { signal?.throwIfAborted(); }
+  }
+  signal?.throwIfAborted();
+  store.insert(item);
+  for (const child of store.getAll()) {
+    if (isInsidePack(child.filePath, folderPath)) store.deleteById(child.id);
+  }
+  const saved = store.getAll().find((entry) => entry.filePath === folderPath)!;
+  await prepareDownloadedPack(app, saved, emit, signal);
+  emit({ phase: "done", message: "Pack added", items: store.getAll() });
 }
 
 export async function prepareDownloadedPack(
