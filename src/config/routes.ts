@@ -77,6 +77,11 @@ export const handleConfigRoutes: RouteHandler = async ({ req, res, url, method, 
       return true;
     }
     config.packScreenshotMatching ??= "html";
+    if (config.downloadedDeletion !== undefined && config.downloadedDeletion !== "trash" && config.downloadedDeletion !== "permanent") {
+      json(res, { error: "Choose Trash / Recycle Bin or permanent deletion" }, 400);
+      return true;
+    }
+    config.downloadedDeletion ??= app.loadConfig().downloadedDeletion ?? "trash";
     // LAN sharing has its own validated lifecycle endpoint.
     config.lanSharing = app.loadConfig().lanSharing;
     try {

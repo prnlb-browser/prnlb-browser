@@ -1,3 +1,4 @@
+import { deleteDownloadedPath } from "./deletion.js";
 import { saveDownloadedImageData } from "./images.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -237,7 +238,7 @@ export const handleDownloadedRoutes: RouteHandler = async ({ req, res, url, meth
         json(res, { error: "File is outside its pack folder" }, 400); return true;
       }
       if (method === "DELETE") {
-        fs.unlinkSync(file.filePath);
+        await deleteDownloadedPath(app, file.filePath);
         store.deletePackFile(file.id);
         if (file.cachedImage) {
           try { fs.unlinkSync(path.join(path.dirname(pack.filePath), ".images", file.cachedImage)); } catch {}
@@ -303,8 +304,7 @@ export const handleDownloadedRoutes: RouteHandler = async ({ req, res, url, meth
     }
     if (deleteFile && item.filePath && fs.existsSync(item.filePath)) {
       try {
-        if (item.kind === "pack") fs.rmSync(item.filePath, { recursive: true });
-        else fs.unlinkSync(item.filePath);
+        await deleteDownloadedPath(app, item.filePath, item.kind === "pack");
       } catch (error) {
         json(res, { error: error instanceof Error ? error.message : "Unable to delete item" }, 400);
         return true;

@@ -50,25 +50,25 @@ function renderDownloadedPackFiles() {
   packFileBody.innerHTML = files.map((file) => {
     const source = packScreenshotSource(file);
     return `<div class="downloaded-pack-file result-card${file.hidden ? " result-card--hidden" : ""}" data-pack-file-id="${file.id}">
-      <div class="pack-preview">${source ? `<img src="${source}" alt="${esc(file.name)} screenshot" tabindex="0" loading="lazy">` : `<span>🎬</span>`}</div>
+      <div class="pack-preview">${source ? `<img src="${source}" alt="${esc(t("Screenshot for {file}", { file: file.name }))}" tabindex="0" loading="lazy">` : `<span>🎬</span>`}</div>
       <div class="result-info">
         <div class="result-title">${esc(file.name)}</div>
         <div class="result-meta"><div class="result-meta-row result-meta-row--details">
-          <span><span class="label">Duration:</span> <span class="value">${esc(file.duration || t("Unknown length"))}</span></span>
-          <span><span class="label">Size:</span> <span class="value">${esc(file.size)}</span></span>
-          ${file.width && file.height ? `<span><span class="label">Resolution:</span> <span class="value">${file.width} × ${file.height}</span></span>` : ""}
+          <span><span class="label">${esc(t("Duration:"))}</span> <span class="value">${esc(file.duration || t("Unknown length"))}</span></span>
+          <span><span class="label">${esc(t("Size:"))}</span> <span class="value">${esc(file.size)}</span></span>
+          ${file.width && file.height ? `<span><span class="label">${esc(t("Resolution:"))}</span> <span class="value">${file.width} × ${file.height}</span></span>` : ""}
         </div></div>
         <div class="result-actions">
           <div class="result-actions-menu-wrapper"><button class="btn btn-small btn-menu-trigger" data-pack-action="menu">⋯</button>
             <div class="popup-menu" data-popup-menu>
-              <button class="popup-menu-item" data-pack-action="edit">✏️ Edit</button>
-              <button class="popup-menu-item danger" data-pack-action="delete">🗑 Delete File</button>
+              <button class="popup-menu-item" data-pack-action="edit">${esc(t("✏️ Edit"))}</button>
+              <button class="popup-menu-item danger" data-pack-action="delete">${esc(t("🗑 Delete File"))}</button>
             </div>
           </div>
-          <button class="btn btn-small" data-pack-action="play">▶ Play</button>
+          <button class="btn btn-small" data-pack-action="play">${esc(t("▶ Play"))}</button>
           <button class="btn btn-small btn-hide" data-pack-action="hide">${esc(t(file.hidden ? "👁 Show" : "🙈 Hide"))}</button>
         </div>
-        <div class="item-tags" data-item-tags>${renderTagChips(file.tags)}<button class="btn btn-small btn-tag-add" data-pack-action="tags" title="Add or assign tag">+ Add tag</button></div>
+        <div class="item-tags" data-item-tags>${renderTagChips(file.tags)}<button class="btn btn-small btn-tag-add" data-pack-action="tags" title="${esc(t("Add or assign tag"))}">${esc(t("+ Add tag"))}</button></div>
       </div>
     </div>`;
   }).join("") || `<p>${esc(t("No matching files"))}</p>`;
@@ -82,7 +82,7 @@ async function refreshPackTagOptions() {
   packTagFilter.setKnownTags(allKnownTags);
 }
 
-async function openDownloadedPack(item, refresh = false) {
+async function openDownloadedPack(item) {
   downloadedPackController?.abort();
   const controller = new AbortController();
   downloadedPackController = controller;
@@ -94,7 +94,7 @@ async function openDownloadedPack(item, refresh = false) {
   if (!packDialog.open) packDialog.showModal();
   refreshPackTagOptions().catch(() => {});
   try {
-    const response = await fetch(`/api/downloaded/pack-files?id=${item.id}&stream=1${refresh ? "&refresh=1" : ""}`, { signal: controller.signal });
+    const response = await fetch(`/api/downloaded/pack-files?id=${item.id}&stream=1`, { signal: controller.signal });
     if (!response.ok) throw new Error((await response.json()).error);
     const reader = response.body.getReader(), decoder = new TextDecoder();
     let buffer = "";
@@ -112,7 +112,7 @@ async function openDownloadedPack(item, refresh = false) {
       renderDownloadedPackFiles();
     }
     packFileStatus.textContent = "";
-  } catch (error) { if (!controller.signal.aborted) packFileStatus.textContent = error.message; }
+  } catch (error) { if (!controller.signal.aborted) packFileStatus.textContent = t(error.message); }
 }
 
 async function mutatePackFile(file, fields, method = "PATCH") {
@@ -153,7 +153,7 @@ function openPackFileTagDialog(file) {
       try { return (await mutatePackFile(downloadedPackFiles.get(file.id), { tags })).tags; }
       catch (error) {
         const status = document.getElementById("add-tag-status");
-        status.textContent = error.message; status.className = "status-msg error";
+        status.textContent = t(error.message); status.className = "status-msg error";
         return null;
       }
     },
@@ -187,19 +187,20 @@ packFileBody.addEventListener("click", async (event) => {
     else if (action === "edit") openPackFileEditor(file);
     else if (action === "tags") openPackFileTagDialog(file);
     else if (action === "delete") {
-      if (confirm(t('Delete "{file}" from disk? This cannot be undone.', { file: file.name }))) {
+      if (confirm(t(config?.downloadedDeletion === "permanent"
+        ? 'Delete "{file}" from disk? This cannot be undone.'
+        : 'Move "{file}" to Trash / Recycle Bin?', { file: file.name }))) {
         await mutatePackFile(file, {}, "DELETE"); loadDownloadedItems();
       }
     } else if (button.dataset.action === "remove-tag") {
       await mutatePackFile(file, { tags: file.tags.filter((tag) => tag.name !== button.dataset.tagName) });
       await refreshPackTagOptions();
     }
-  } catch (error) { packFileStatus.textContent = error.message; }
+  } catch (error) { packFileStatus.textContent = t(error.message); }
   finally { button.disabled = false; }
 });
 
 for (const input of Object.values(packControls)) input.addEventListener("input", renderDownloadedPackFiles);
-document.getElementById("pack-refresh").addEventListener("click", () => openDownloadedPack(activeDownloadedPack, true));
 
 async function applyPackFileImage() {
   const file = downloadedPackFiles.get(packEditingFileId);
@@ -223,7 +224,7 @@ async function withPackImageStatus(action, message) {
   try {
     await action(); status.textContent = t(message); status.className = "status-msg success";
     return true;
-  } catch (error) { status.textContent = error.message; status.className = "status-msg error"; return false; }
+  } catch (error) { status.textContent = t(error.message); status.className = "status-msg error"; return false; }
   finally { buttons.forEach((button) => { button.disabled = false; }); }
 }
 

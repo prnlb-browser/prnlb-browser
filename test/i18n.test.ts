@@ -56,3 +56,53 @@ test("sharing statuses and errors translate while preserving diagnostic details"
   assert.equal(vm.runInContext('t("Screen time today")', english), "Screen time today");
   assert.equal(vm.runInContext('t("Local network sharing")', english), "Local network sharing");
 });
+
+test("pack dialogs translate labels, filters, actions and accessibility text", () => {
+  const context = localization();
+  const html = readFileSync("public/index.html", "utf8");
+  const dialogs = html.slice(html.indexOf('<dialog id="downloaded-pack-dialog"'), html.indexOf('<script src="/app.js"'));
+  const texts = [...dialogs.matchAll(/<(?:span|label|button|option)\b[^>]*>([^<]+)<\//g),
+    ...dialogs.matchAll(/(?:aria-label|alt|data-i18n-placeholder|data-i18n-title)="([^"]+)"/g)]
+    .map((match) => match[1]).filter((text) => /[a-z]/i.test(text));
+  assert.ok(texts.length >= 25);
+  for (const text of texts) {
+    context.sourceText = text;
+    assert.notEqual(vm.runInContext("t(sourceText)", context), text, text);
+  }
+  assert.doesNotMatch(dialogs, /pack-refresh/);
+  const attributes: Record<string, string> = {};
+  context.element = {
+    dataset: { i18nAriaLabel: "Search pack files", i18nAlt: "Current screenshot" },
+    querySelectorAll: () => [], matches: () => false, childNodes: [],
+    getAttribute: () => null,
+    setAttribute(name: string, value: string) { attributes[name] = value; },
+  };
+  vm.runInContext("applyTranslations(element)", context);
+  assert.equal(attributes["aria-label"], "Поиск файлов пака");
+  assert.equal(attributes.alt, "Текущий скриншот");
+});
+
+test("pack rows and progress translate immediately while keeping filenames and tags", () => {
+  const context = localization();
+  const source = readFileSync("src/downloaded/pack-client.js", "utf8");
+  const summary = { textContent: "" };
+  const body = { innerHTML: "" };
+  Object.assign(context, {
+    downloadedPackFiles: new Map([[1, { id: 1, name: "Original.mp4", duration: null, size: "1 MB", sizeBytes: 1000, tags: [{ name: "My tag" }], cachedImage: "preview.jpg", width: 1920, height: 1080 }]]),
+    packControls: {}, packTagFilter: { getActiveFilters: () => [] }, packFileBody: body,
+    document: { getElementById: () => summary },
+    esc: (value: string) => value,
+    renderTagChips: (tags: { name: string }[]) => tags.map((tag) => tag.name).join(", "),
+    formatDownloadedListSize: () => "1 MB",
+  });
+  vm.runInContext(source.slice(source.indexOf("function filterPackFiles("), source.indexOf("async function refreshPackTagOptions(")), context);
+  vm.runInContext("renderDownloadedPackFiles()", context);
+  for (const text of ["Длительность:", "Размер:", "Разрешение:", "Редактировать", "Удалить файл", "Воспроизвести", "Добавить тег", "Длительность неизвестна", "Original.mp4", "My tag"]) {
+    assert.ok(body.innerHTML.includes(text), text);
+  }
+  assert.match(summary.textContent, /файл\(ов\)/);
+  const client = readFileSync("src/downloaded/client.js", "utf8");
+  vm.runInContext(client.slice(client.indexOf("function downloadedUiMessage("), client.indexOf("function handleDownloadedScanProgress(")), context);
+  assert.equal(vm.runInContext('downloadedUiMessage("Prepared: Original.mp4")', context), "Готово: Original.mp4");
+  assert.equal(vm.runInContext('downloadedUiMessage("Pack added")', context), "Пак добавлен");
+});

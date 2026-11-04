@@ -104,7 +104,7 @@ test("pack-file edits persist, share tag vocabulary, validate ownership and dele
   const packPath = path.join(root, "Pack"); fs.mkdirSync(packPath);
   const video = path.join(packPath, "one.mp4"); fs.writeFileSync(video, "invalid video");
   const info = await startServer({ userDataDir: root, port: 0 });
-  info.app.saveConfig({ ...info.app.loadConfig(), downloadedFolder: root });
+  info.app.saveConfig({ ...info.app.loadConfig(), downloadedFolder: root, downloadedDeletion: "permanent" });
   const store = info.app.getDownloadedStore();
   const base = `http://127.0.0.1:${info.port}/api/downloaded`;
   const post = (route: string, body: object, method = "POST") => fetch(`${base}/${route}`, {

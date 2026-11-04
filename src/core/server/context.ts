@@ -42,9 +42,15 @@ export class AppContext {
   constructor(
     readonly staticDir: string,
     readonly userDataDir: string,
+    private readonly trashItem?: (filePath: string) => Promise<void>,
   ) {
     this.configStore = new ConfigStore(userDataDir);
     this.usageStore = new UsageStore(userDataDir);
+  }
+
+  async moveToTrash(filePath: string): Promise<void> {
+    if (!this.trashItem) throw new Error("Trash / Recycle Bin is only available in the Electron app");
+    await this.trashItem(path.resolve(filePath));
   }
 
   getUsageStore(): UsageStore {

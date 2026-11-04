@@ -46,6 +46,7 @@ function fillForm() {
   document.getElementById("cfg-delay-max").value = config.delay?.max ?? 5000;
   document.getElementById("cfg-cache-max-size").value = config.screenshotCache?.maxSizeMB ?? 200;
   document.getElementById("cfg-pack-screenshot-matching").value = config.packScreenshotMatching ?? "html";
+  document.getElementById("cfg-downloaded-deletion").value = config.downloadedDeletion ?? "trash";
   screenTimeEnabledToggle.checked = config.screenTime?.enabled ?? true;
   updateScreenTimeVisibility();
   document.getElementById("cfg-duplicate-hiding-enabled").checked = config.duplicateHiding?.enabled ?? true;
@@ -88,6 +89,8 @@ function collectConfigPanel(panel) {
         min: parseInt(document.getElementById("cfg-delay-min").value, 10) || 2000,
         max: parseInt(document.getElementById("cfg-delay-max").value, 10) || 5000,
       } };
+    case "downloaded-deletion":
+      return { downloadedDeletion: document.getElementById("cfg-downloaded-deletion").value };
     case "pack-screenshots":
       return { packScreenshotMatching: document.getElementById("cfg-pack-screenshot-matching").value };
     case "cache":
@@ -153,6 +156,7 @@ async function saveConfigPanel(panel) {
     config.duplicateHiding = patch.duplicateHiding;
     if (lastSearchResults.length) applySearchDuplicateHiding();
   }
+  if (panel === "downloaded-deletion") config.downloadedDeletion = patch.downloadedDeletion;
   if (panel === "torrent") config.torrentAction = patch.torrentAction;
   if (panel === "pack-screenshots") config.packScreenshotMatching = patch.packScreenshotMatching;
   if (panel === "screen-time") {
@@ -162,7 +166,7 @@ async function saveConfigPanel(panel) {
   if (panel === "mcp") { config.mcp = patch.mcp; updateMcpEndpoint(); }
 }
 
-for (const panel of ["credentials", "duplicates", "delay", "cache", "torrent", "pack-screenshots"]) {
+for (const panel of ["credentials", "duplicates", "delay", "cache", "torrent", "pack-screenshots", "downloaded-deletion"]) {
   const button = document.getElementById(`btn-save-${panel}`);
   const status = document.getElementById(`config-${panel}-status`);
   button.addEventListener("click", async () => {

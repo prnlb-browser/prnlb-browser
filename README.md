@@ -30,7 +30,10 @@
 - **🔍 Smart Crawler** — Automatically browse forums, collect topics, and extract rich metadata (title, cast, duration, file size, torrent links, and more)
 - **🔎 Tracker Search** — Search pornolab.net's live tracker directly (scoped by category), then add any result straight into your local database
 - **📂 Results Browser** — Full‑text search, filter by forum or actress, hide topics you're not interested in, and tag topics (e.g. "to download") to keep your local database organized
+- **🗑 Downloaded deletion** — Config → Downloaded file deletion chooses Trash / Recycle Bin (default, including existing configurations) or permanent deletion. Applies to files, pack folders, and pack members. Trash uses the desktop app; failures preserve files and database records without falling back to permanent deletion. Record-only deletion keeps files on disk.
 - **📥 Downloaded Library** — Point at a local folder of downloaded videos; each file is auto‑matched against pornolab search results to pull in title, cast, duration, size, and cover art, with search/sort and tagging to keep the library organized
+- **📦 Packs** — Add a video folder as one library item with a searchable playlist, per-file previews, playback, tags, and filters; match screenshots from topic HTML or local OCR
+- **⚙️ Torrent Actions** — Run a custom local script from Results or Search, track its progress, and optionally refresh the Downloaded library when it finishes
 - **🎭 Actress Catalogue** — Maintain a searchable roster of actresses (with aliases and photos) used to cross‑reference "Cast" across every tab
 - **❤️ Favorites** — Save and organize your favorite topics and actresses for quick access
 - **📸 Screenshot Tool** — Capture and review topic previews without leaving the app
@@ -123,6 +126,36 @@ This is an **unofficial third‑party tool** and is not affiliated with, endorse
 
 ---
 
+## 🇷🇺 Возможности
+
+- **🔍 Умный краулер** — Обход разделов форума, сбор тем и метаданных: название, актрисы, длительность, размер, ссылки на торренты и другое
+- **🔎 Поиск по трекеру** — Поиск на pornolab.net по категориям с добавлением результатов в локальную базу
+- **📂 Просмотр результатов** — Полнотекстовый поиск, фильтры по разделам и актрисам, скрытие тем и теги для организации базы
+- **📥 Библиотека загрузок** — Сопоставление локальных видео с темами pornolab.net, загрузка метаданных и обложек, поиск, сортировка и теги
+- **📦 Паки** — Добавление папки с видео одной записью: плейлист с поиском, превью, воспроизведением, тегами и фильтрами; подбор скриншотов из HTML темы или с помощью локального OCR
+- **⚙️ Действия с торрентами** — Запуск своего локального скрипта из результатов или поиска, просмотр хода выполнения и обновление библиотеки после завершения по желанию
+- **🎭 Каталог актрис** — Поиск по актрисам, псевдонимам и фотографиям с сопоставлением имён в поле «Состав» на всех вкладках
+- **❤️ Избранное** — Быстрый доступ к любимым темам и актрисам
+- **📸 Скриншоты** — Создание и просмотр превью тем прямо в приложении
+- **⏱️ Экранное время** — Активное время в приложении за сегодня и локальная статистика за последние 14 дней
+- **🧠 Удаление дублей** — Уже собранные темы и просканированные файлы автоматически пропускаются
+- **🖥️ Настольное приложение** — Сборки для macOS, Windows и Linux на Electron
+- **🔌 Встроенный MCP-сервер** — Опциональный доступ к локальным инструментам сбора, поиска, организации данных, анализа уменьшенных скриншотов и управления каталогом актрис
+- **🌐 HTTP-сервер для локальной сети** — Доступ к библиотеке загрузок с других устройств для просмотра, воспроизведения и скачивания по имени пользователя и ключу доступа
+
+---
+
+## 🇷🇺 Поддержка
+
+Если приложение вам полезно, поддержите проект:
+
+```
+BTC  — bc1q7q0536ctrllvf7sp0ghlw2evwz75jn7x7nzc79
+ETH  — 0x87c7CB3d62Bc70A19638A01064B2028fB89E37BF
+```
+
+---
+
 ## 🇷🇺 Сборка и запуск Electron‑приложения
 
 ```bash
@@ -139,46 +172,3 @@ npm run dist:full
 ```
 
 Готовый установщик появится в папке `release/`.
-
-## Torrent action scripts
-
-In **Config → Torrent action**, enable the action, enter one script, optionally enable
-**Refresh Downloaded after successful execution**, and save. Results and Search use
-this action; disabling it restores their ordinary Torrent links. Select a Downloaded
-folder before running a task.
-
-Scripts run locally under the app user's account with Bash on macOS/Linux or
-Windows PowerShell (`powershell.exe`) on Windows. They receive these environment variables:
-
-| Variable | Value |
-| --- | --- |
-| `TORRENT_FILE` | Absolute path to the authenticated, temporary `.torrent` download |
-| `DOWNLOADED_FOLDER` | Absolute Downloaded folder captured when the task started |
-| `TOPIC_URL` | Tracker topic URL |
-| `TOPIC_TITLE` | Topic title |
-
-For example, access the paths as `"$TORRENT_FILE"` and `"$DOWNLOADED_FOLDER"` in Bash,
-or `$env:TORRENT_FILE` and `$env:DOWNLOADED_FOLDER` in PowerShell. The working directory
-is the task's temporary directory. No interactive shell profile is loaded.
-
-Exit code 0 means success. In Bash, use `set -e` or explicitly propagate command failures;
-in PowerShell, terminating errors fail the script, and native programs should have
-failures propagated with `exit $LASTEXITCODE`. The app deletes temporary files after
-the script ends. Copy the torrent to a persistent location before launching a background
-consumer that needs it later, and redirect that process's output if it outlives the script. If refresh must discover finished downloads, the script
-must wait for those downloads before exiting.
-
-Tasks run asynchronously without a timeout. The Config tab badge shows the active
-count and opens the task panel, which contains stages, elapsed time, live stdout/stderr,
-cancellation, and dismissible results. Output retains the latest 64 KB per task;
-history is kept in memory until app exit (up to 50 undismissed tasks). Cancelling stops
-the script process tree and skips refresh; it does not undo work already performed by
-the script. Automatic refresh uses the Downloaded tab’s Refresh progress, status,
-controls, and filtered list update. Manual and automatic Downloaded scans are serialized. A refresh already
-in progress stops at its next cancellation check. Closing the app cancels active tasks.
-
-Downloaded packs can be added with **Add pack folder** next to **Add File**. Both imports ask whether to search Pornolab automatically; choose Cancel to import without searching, then use **Set topic URL** later. Packs occupy one library card; **Play list** opens their videos with individual previews, names, durations, sizes, and playback buttons. Folder scans skip existing pack folders and preserve their records and previews. Automatic topic screenshots come from the topic HTML: each file is matched by filename to a child spoiler title under **Скриншоты**, and its image is taken only from that child’s body. In **Config → Pack screenshots**, choose **HTML parsing (default)** or **OCR**. OCR resolves all first-post images and reads filenames from their top headers, independently of page labels or image order. It runs locally with bundled English and Russian Tesseract data and takes longer on the first pass. OCR uses exact filenames; unreadable, missing or ambiguous matches fall back to a frame from the actual video. Matching runs before pack addition completes and on explicit refresh, using the currently saved method. Opening a playlist only loads saved previews, even if the method changed or images are missing. Use the playlist’s **Refresh** button to rematch existing files; manual image overrides are preserved. Local frame extraction and duration probing use optional `ffmpeg` and `ffprobe` executables on PATH. When these tools or a supported preview are unavailable, playback remains available with an explicit missing-preview/length label. Deleting a pack folder deletes all its contents; **Delete DB record** keeps the folder.
-
-Pack imports resolve and save per-file screenshots and probe media details before completing. The playlist supports search, the shared tag dialog, topic-style visibility and tag filters, and sorting by name, size, length, resolution or modification date. Hover or focus a row screenshot to enlarge it. **⋯ → ✏️ Edit** keeps the real file name and size read-only, allows duration edits, accepts an image URL or a local image through the image section’s **📂 Choose file** button, and supports the same Download / Resolve and Remove image controls as topic editing; per-file tags, visibility and screenshot overrides persist across restarts. **Delete File** removes that video from disk and from its pack.
-
-Downloaded-item image sections support the same **📂 Choose file** button for local images. Pack-file duration edits are saved and used for sorting, and persist through media preparation.

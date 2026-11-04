@@ -41,7 +41,7 @@ function setup() {
 
 test("each panel saves only its own fields and preserves settings saved elsewhere", async () => {
   const cases = [
-    ["credentials", "credentials"], ["screen-time", "screenTime"], ["duplicates", "duplicateHiding"],
+    ["downloaded-deletion", "downloadedDeletion"], ["credentials", "credentials"], ["screen-time", "screenTime"], ["duplicates", "duplicateHiding"],
     ["pack-screenshots", "packScreenshotMatching"], ["torrent", "torrentAction"], ["delay", "delay"], ["cache", "screenshotCache"], ["mcp", "mcp"], ["crawl", "pagesToScan"],
   ];
   for (const [panel, field] of cases) {
@@ -58,6 +58,7 @@ test("each panel saves only its own fields and preserves settings saved elsewher
     element("cfg-mcp-enabled").checked = true;
     element("cfg-pack-screenshot-matching").value = "ocr";
     element("cfg-pages").value = "5";
+    element("cfg-downloaded-deletion").value = "permanent";
     if (panel === "screen-time" || panel === "mcp") {
       await element(panel === "screen-time" ? "cfg-screen-time-enabled" : "cfg-mcp-enabled").handlers.change();
     } else if (panel === "crawl") {

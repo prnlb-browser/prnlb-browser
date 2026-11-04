@@ -247,7 +247,7 @@ app.whenReady().then(async () => {
       console.log("⚠️  No bundled config.template.json found at", bundledConfigPath);
     }
 
-    const { port, app: serverApp } = await startServer({ staticDir: publicDir, userDataDir, port: 0 });
+    const { port, app: serverApp } = await startServer({ staticDir: publicDir, userDataDir, port: 0, trashItem: (filePath) => shell.trashItem(filePath) });
     let tasksStopped = false;
     app.on("before-quit", (event) => {
       if (tasksStopped) return;

@@ -83,7 +83,7 @@ for (const matching of ["html", "ocr"] as const) {
       assert.equal(topicRequests, requestsAfterAdd, "opening must not scrape or OCR the topic");
       assert.equal(fs.existsSync(path.join(root, ".images", first.cachedImage!)), false);
 
-      // The playlist Refresh button explicitly opts into matching with the new method.
+      // Explicit API refresh opts into matching with the new method.
       await (await fetch(`${endpoint}&stream=1&refresh=1`)).text();
       assert.ok(topicRequests > requestsAfterAdd);
       for (const [index, name] of names.entries()) {

@@ -31,12 +31,13 @@ export interface ServerOptions {
   staticDir?: string;
   userDataDir?: string;
   port?: number;
+  trashItem?: (filePath: string) => Promise<void>;
 }
 
 export async function startServer(options: ServerOptions = {}): Promise<ServerInfo> {
   const staticDir = options.staticDir ?? path.resolve(__dirname, "../../../../public");
   const userDataDir = options.userDataDir ?? process.cwd();
-  const app = new AppContext(staticDir, userDataDir);
+  const app = new AppContext(staticDir, userDataDir, options.trashItem);
   const mcpEndpoint = app.mcp.endpoint;
   const config = app.loadConfig();
   if (config.lanSharing) {

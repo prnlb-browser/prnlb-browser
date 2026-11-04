@@ -124,6 +124,22 @@
         </div>
       </div>
       <div class="card">
+        <h2>Downloaded file deletion</h2>
+        <p class="card-description">Applies to downloaded files, whole pack folders, and files inside packs. Deleting only a database record keeps the files on disk.</p>
+        <div class="form-row">
+          <label for="cfg-downloaded-deletion">Deletion method</label>
+          <select id="cfg-downloaded-deletion">
+            <option value="trash">Trash / Recycle Bin (default)</option>
+            <option value="permanent">Permanently delete</option>
+          </select>
+        </div>
+        <p class="card-description">Trash requires the desktop app. If moving to Trash fails, the file and its database record are kept.</p>
+        <div class="actions">
+          <button id="btn-save-downloaded-deletion" class="btn btn-primary" type="button">Save deletion settings</button>
+          <span id="config-downloaded-deletion-status" class="status-msg" role="status" aria-live="polite"></span>
+        </div>
+      </div>
+      <div class="card">
         <h2>Pack screenshots</h2>
         <p class="card-description">Match screenshots using the topic HTML or filenames read from the top of each image. OCR runs locally and takes longer. Unmatched files use a local video frame.</p>
         <div class="form-row">
@@ -726,15 +742,14 @@
   </div>
 
   <dialog id="downloaded-pack-dialog" aria-labelledby="downloaded-pack-title">
-    <div class="modal-header"><span class="modal-title" id="downloaded-pack-title">Play list</span><button id="downloaded-pack-close" class="btn btn-small modal-close-btn" aria-label="Close playlist">✕</button></div>
+    <div class="modal-header"><span class="modal-title" id="downloaded-pack-title">Play list</span><button id="downloaded-pack-close" class="btn btn-small modal-close-btn" data-i18n-aria-label="Close playlist" aria-label="Close playlist">✕</button></div>
     <div class="actions pack-filters">
-      <input id="pack-search" type="text" placeholder="Search..." aria-label="Search pack files" style="flex:1;max-width:400px">
-      <button id="pack-refresh" class="btn btn-small">🔄 Refresh</button>
-      <label class="filter-toggle"><select id="pack-visibility" aria-label="Visibility"><option value="exclude">Exclude hidden</option><option value="all">Show all</option></select></label>
-      <label class="filter-toggle" id="pack-tags-wrap"><select id="pack-filter-tags" class="tag-filter-select" multiple size="1" title="Hold Ctrl/Cmd to select multiple tags" aria-label="Filter pack files by tags"><option value="">All tags</option></select></label>
+      <input id="pack-search" type="text" data-i18n-placeholder="Search..." placeholder="Search..." data-i18n-aria-label="Search pack files" aria-label="Search pack files" style="flex:1;max-width:400px">
+      <label class="filter-toggle"><select id="pack-visibility" data-i18n-aria-label="Visibility" aria-label="Visibility"><option value="exclude">Exclude hidden</option><option value="all">Show all</option></select></label>
+      <label class="filter-toggle" id="pack-tags-wrap"><select id="pack-filter-tags" data-i18n-title="Hold Ctrl/Cmd to select multiple tags" class="tag-filter-select" multiple size="1" title="Hold Ctrl/Cmd to select multiple tags" data-i18n-aria-label="Filter pack files by tags" aria-label="Filter pack files by tags"><option value="">All tags</option></select></label>
       <button id="pack-clear-tags" class="btn btn-small" hidden>✕ Clear tags</button>
-      <label class="filter-toggle"><select id="pack-sort" aria-label="Sort by"><option value="name">File name</option><option value="sizeBytes">File size</option><option value="durationSeconds">Duration</option><option value="resolution">Resolution</option><option value="mtimeMs">File modified date</option></select></label>
-      <label class="filter-toggle"><select id="pack-direction" aria-label="Sort direction"><option value="desc">DESC</option><option value="asc" selected>ASC</option></select></label>
+      <label class="filter-toggle"><select id="pack-sort" data-i18n-aria-label="Sort by" aria-label="Sort by"><option value="name">File name</option><option value="sizeBytes">File size</option><option value="durationSeconds">Duration</option><option value="resolution">Resolution</option><option value="mtimeMs">File modified date</option></select></label>
+      <label class="filter-toggle"><select id="pack-direction" data-i18n-aria-label="Sort direction" aria-label="Sort direction"><option value="desc">DESC</option><option value="asc" selected>ASC</option></select></label>
       <span id="pack-file-summary" class="status-msg" aria-live="polite"></span>
     </div>
     <p id="pack-file-status" role="status"></p>
@@ -742,11 +757,11 @@
   </dialog>
   <dialog id="pack-file-edit-dialog" aria-labelledby="pack-file-edit-title">
     <form id="pack-file-edit-form" class="modal-content">
-      <div class="modal-header"><span id="pack-file-edit-title" class="modal-title">✏️ Edit Downloaded File</span><button id="pack-file-edit-close" class="btn btn-small modal-close-btn" type="button" aria-label="Close editor">✕</button></div>
+      <div class="modal-header"><span id="pack-file-edit-title" class="modal-title">✏️ Edit Downloaded File</span><button id="pack-file-edit-close" class="btn btn-small modal-close-btn" type="button" data-i18n-aria-label="Close editor" aria-label="Close editor">✕</button></div>
       <div class="modal-body">
         <div class="form-row"><label for="pack-file-edit-name">File</label><input id="pack-file-edit-name" type="text" disabled></div>
         <div class="pack-edit-image-row">
-          <div class="pack-edit-image-wrap"><span id="pack-file-edit-placeholder">🎬</span><img id="pack-file-edit-preview" alt="Current screenshot" hidden></div>
+          <div class="pack-edit-image-wrap"><span id="pack-file-edit-placeholder">🎬</span><img id="pack-file-edit-preview" data-i18n-alt="Current screenshot" alt="Current screenshot" hidden></div>
           <div class="pack-edit-image-controls">
             <div class="form-row"><label for="pack-file-edit-url">Post image URL</label><input id="pack-file-edit-url" type="text" placeholder="https://i123.fastpic.org/big/...jpg"></div>
             <div class="pack-edit-image-actions"><button id="pack-file-edit-apply" class="btn btn-small" type="button">⬇ Download / Resolve</button><button id="pack-file-edit-choose" class="btn btn-small" type="button">📂 Choose file</button><input id="pack-file-edit-upload" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden><button id="pack-file-edit-remove" class="btn btn-small btn-danger" type="button">Remove image</button></div>
@@ -759,7 +774,7 @@
       <div class="modal-footer pack-edit-footer"><button id="pack-file-edit-cancel" class="btn btn-small" type="button">Cancel</button><button id="pack-file-edit-save" class="btn btn-primary" type="submit">💾 Save</button></div>
     </form>
   </dialog>
-  <div id="pack-image-hover" popover="manual"><img alt="Screenshot preview"></div>
+  <div id="pack-image-hover" popover="manual"><img data-i18n-alt="Screenshot preview" alt="Screenshot preview"></div>
   <script src="/app.js"></script>
 
 </body>

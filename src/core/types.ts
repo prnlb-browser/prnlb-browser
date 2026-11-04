@@ -8,6 +8,7 @@ export interface Config {
   delay: { min: number; max: number };
   dbPath: string;
   downloadedFolder?: string;
+  downloadedDeletion?: "trash" | "permanent";
   actressGrouped?: boolean;
   torrentAction?: { enabled: boolean; script: string; refreshAfterSuccess: boolean };
   // Shared on-disk cache for topic screenshots shown in the "Screens"

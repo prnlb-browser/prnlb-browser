@@ -150,7 +150,14 @@ function beginDownloadedScan(mode) {
   showStatus(downloadedStatus, isIncremental ? t("Refreshing...") : t("Scanning..."), false);
 }
 
+function downloadedUiMessage(message) {
+  if (!message) return message;
+  if (message.startsWith("Prepared: ")) return t("Prepared: {file}", { file: message.slice(10) });
+  return t(message);
+}
+
 function handleDownloadedScanProgress(data) {
+  data = { ...data, message: downloadedUiMessage(data.message) };
   if (data.phase === "captchaNeeded" && data.captcha) {
     downloadedProgressLog.textContent += `\n⚠️ ${data.message}\n`;
     downloadedProgressLog.scrollTop = downloadedProgressLog.scrollHeight;
@@ -499,7 +506,7 @@ downloadedContainer.addEventListener("click", async (e) => {
           if (data.phase === "captchaNeeded" && data.captcha) {
             showCaptchaModal(data.captcha.imageBase64, data.captcha.captchaId);
           } else if (data.phase === "done") {
-            showStatus(downloadedStatus, data.message, false);
+            showStatus(downloadedStatus, downloadedUiMessage(data.message), false);
             await loadDownloadedItems();
           } else if (data.phase === "cancelled") {
     downloadedProgressLog.textContent += `\n⏹ ${t("Cancelled")}\n`;
@@ -529,11 +536,14 @@ downloadedContainer.addEventListener("click", async (e) => {
       ? "Delete this database record? The file will stay on disk and be added again on the next refresh."
       : downloadedItems.find((item) => item.id === id)?.kind === "pack"
         ? "Delete this pack folder, all its contents, and its database entry?"
-        : "Delete this downloaded file and its database entry?"))) return;
+        : "Delete this downloaded file and its database entry?") + (recordOnly ? "" : "\n\n" + t(config?.downloadedDeletion === "permanent"
+        ? "Files will be permanently deleted. This cannot be undone."
+        : "Files will be moved to Trash / Recycle Bin.")))) return;
 
     try {
       const res = await fetch(`/api/downloaded/${recordOnly ? "record" : "item"}?id=${id}`, { method: "DELETE" });
       const data = await res.json();
+      if (!res.ok) throw new Error(data.error || t("Failed to delete item"));
       if (data.deleted) {
         card.style.transition = "opacity 0.3s, transform 0.3s";
         card.style.opacity = "0";
