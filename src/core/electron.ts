@@ -5,13 +5,14 @@
 // app.isPackaged and process.resourcesPath are both available immediately
 // after requiring "electron" — no need to wait for app.whenReady().
 import * as path from "node:path";
-import { app, BrowserWindow, Menu, dialog, ipcMain, powerMonitor, shell } from "electron";
+import { app, BrowserWindow, Menu, dialog, ipcMain, powerMonitor, powerSaveBlocker, shell } from "electron";
 
 process.env.PLAYWRIGHT_BROWSERS_PATH = app.isPackaged
   ? path.join(process.resourcesPath, "browsers")
   : path.join(__dirname, "../../../browsers");
 
 import * as fs from "node:fs";
+import { keepAwakeWhileActive } from "./power-save.js";
 import { startServer } from "./server/index.js";
 import type { AppContext } from "./server/context.js";
 import { VIDEO_EXTENSIONS } from "../downloaded/scanner.js";
@@ -248,10 +249,13 @@ app.whenReady().then(async () => {
     }
 
     const { port, app: serverApp } = await startServer({ staticDir: publicDir, userDataDir, port: 0, trashItem: (filePath) => shell.trashItem(filePath) });
+    const releaseSleepBlocker = keepAwakeWhileActive(serverApp.sharing.activity, powerSaveBlocker);
     let tasksStopped = false;
     app.on("before-quit", (event) => {
       if (tasksStopped) return;
       event.preventDefault();
+      releaseSleepBlocker();
+      serverApp.sharing.close();
       void serverApp.torrentActions.close().finally(() => { tasksStopped = true; app.quit(); });
     });
     serverApp.setNavigator((item, destination) => navigateToItem(item, destination, serverApp));

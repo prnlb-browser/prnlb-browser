@@ -221,3 +221,33 @@ test("LAN packs list visible files and stream only children of the requested pac
     sharing.close(); store.close(); fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("authenticated presence controls activity and resets on credential changes and shutdown", async () => {
+  const sharing = new DownloadedSharing({ staticDir: path.resolve("public") } as AppContext);
+  const states: boolean[] = [];
+  sharing.activity.subscribe(active => states.push(active));
+  const port = await unusedPort();
+  const origin = `http://127.0.0.1:${port}`;
+  const client = "a".repeat(36);
+  const headers = { Authorization: `Basic ${Buffer.from("viewer:key").toString("base64")}`, Connection: "close" };
+  try {
+    await sharing.configure({ enabled: true, port, username: "viewer", accessKey: "key" });
+    assert.equal((await fetch(`${origin}/presence?client=${client}`)).status, 401);
+    assert.deepEqual(states, [false]);
+    assert.equal((await fetch(`${origin}/presence?client=bad`, { headers })).status, 400);
+    assert.equal((await fetch(`${origin}/presence?client=${client}`, { headers, method: "HEAD" })).status, 405);
+    assert.equal((await fetch(`${origin}/presence?client=${client}`, { headers })).status, 204);
+    assert.equal(states.at(-1), true);
+    await fetch(`${origin}/presence?client=${client}`, { headers, method: "POST" });
+    assert.equal(states.at(-1), false);
+    await fetch(`${origin}/presence?client=${client}`, { headers });
+    await sharing.configure({ enabled: true, port, username: "viewer", accessKey: "new-key" });
+    assert.equal(states.at(-1), false);
+    assert.equal((await fetch(`${origin}/presence?client=${client}`, { headers })).status, 401);
+    const newHeaders = { ...headers, Authorization: `Basic ${Buffer.from("viewer:new-key").toString("base64")}` };
+    await fetch(`${origin}/presence?client=${client}`, { headers: newHeaders });
+    assert.equal(states.at(-1), true);
+    await sharing.configure({ enabled: false, port });
+    assert.equal(states.at(-1), false);
+  } finally { sharing.close(); }
+});

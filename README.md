@@ -92,8 +92,11 @@ like a password; changing sharing credentials or stopping sharing ends the sessi
 Packs have a **Browse files** view with file search, previews, playback, and individual
 downloads. Hidden pack files are omitted. Pack metadata and previews use the saved
 playlist prepared by the desktop app.
-Keep the app running; playback
-depends on browser format support. Use a trusted local network and do not forward
+Keep the app running. While an authenticated sharing page is connected or a file
+is being transferred, the desktop app prevents automatic system sleep while
+allowing the screen to turn off. Closing the last page releases this immediately
+when the browser sends its goodbye; lost connections expire after 90 seconds.
+Stopping sharing also allows sleep again. Playback depends on browser format support. Use a trusted local network and do not forward
 the sharing port to the internet.
 
 A credentials-free `config.template.json` is bundled with the app so the

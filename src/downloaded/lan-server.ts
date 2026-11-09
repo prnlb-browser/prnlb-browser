@@ -7,6 +7,7 @@ import type { AppContext } from "../core/server/context.js";
 import type { Actress, DownloadedItem } from "../core/types.js";
 import { json, readBody, serveStatic } from "../core/server/http.js";
 import { isInsidePack, enrichItemsWithFileStats } from "./scanner.js";
+import { SharingActivity } from "./sharing-activity.js";
 import { getKnownTags } from "../core/known-tags.js";
 
 const SESSION_COOKIE = "downloaded_session";
@@ -86,7 +87,7 @@ export function parseByteRange(value: string, size: number): { start: number; en
   return { start, end };
 }
 
-async function streamFile(req: http.IncomingMessage, res: http.ServerResponse, filePath: string, download: boolean): Promise<void> {
+async function streamFile(req: http.IncomingMessage, res: http.ServerResponse, filePath: string, download: boolean, activity?: SharingActivity): Promise<void> {
   let file;
   try { file = await fs.promises.open(filePath, "r"); } catch { json(res, { error: "File not found" }, 404); return; }
   const stat = await file.stat();
@@ -102,6 +103,7 @@ async function streamFile(req: http.IncomingMessage, res: http.ServerResponse, f
   if (range) res.setHeader("Content-Range", `bytes ${range.start}-${range.end}/${stat.size}`);
   res.writeHead(range ? 206 : 200);
   if (req.method === "HEAD" || stat.size === 0) { await file.close(); res.end(); return; }
+  if (activity) res.once("close", activity.transfer());
   const stream = file.createReadStream(range || {});
   stream.on("error", () => res.destroy());
   res.on("close", () => stream.destroy());
@@ -109,6 +111,7 @@ async function streamFile(req: http.IncomingMessage, res: http.ServerResponse, f
 }
 
 export class DownloadedSharing {
+  readonly activity = new SharingActivity();
   private server: http.Server | null = null;
   private settings: SharingSettings = { enabled: false, port: 3001, username: "share", accessKey: "" };
   private sessionSecret = randomBytes(32);
@@ -146,6 +149,7 @@ export class DownloadedSharing {
     if (next.enabled && this.server?.listening && next.port === this.settings.port) {
       if (next.accessKey !== this.settings.accessKey || next.username !== this.settings.username) {
         this.sessionSecret = randomBytes(32);
+        this.activity.clear();
         this.server.closeAllConnections();
       }
       this.settings = next; this.error = null; return;
@@ -168,6 +172,7 @@ export class DownloadedSharing {
   }
 
   close(): void {
+    this.activity.clear();
     this.sessionSecret = randomBytes(32);
     this.server?.close();
     this.server?.closeAllConnections();
@@ -262,6 +267,17 @@ export class DownloadedSharing {
       }
       return;
     }
+    if (url.pathname === "/presence") {
+      if (req.method !== "GET" && req.method !== "POST") {
+        res.setHeader("Allow", "GET, POST"); json(res, { error: "Method not allowed" }, 405); return;
+      }
+      // POST is only a best-effort goodbye beacon; it cannot acquire a sleep blocker.
+      const client = url.searchParams.get("client") ?? "";
+      if (!/^[a-f0-9]{36}$/.test(client)) { json(res, { error: "Invalid client" }, 400); return; }
+      if (req.method === "POST") this.activity.leave(client);
+      else this.activity.heartbeat(client);
+      res.writeHead(204); res.end(); return;
+    }
     if (req.method !== "GET" && req.method !== "HEAD") { res.setHeader("Allow", "GET, HEAD"); json(res, { error: "Read-only library" }, 405); return; }
     if (["/", "/sharing.js", "/sharing.css"].includes(url.pathname)) {
       if (!serveStatic(res, path.join(this.app.staticDir, "sharing"), url.pathname === "/" ? "/index.html" : url.pathname)) json(res, { error: "Not found" }, 404);
@@ -296,7 +312,7 @@ export class DownloadedSharing {
       if (!file || file.packId !== pack.id || file.hidden) { json(res, { error: "File not found" }, 404); return; }
       const [root, real] = await Promise.all([fs.promises.realpath(pack.filePath), fs.promises.realpath(file.filePath)]).catch(() => ["", ""]);
       if (!root || !isInsidePack(real, root)) { json(res, { error: "File not found" }, 404); return; }
-      if (packMatch[3] === "file") { await streamFile(req, res, real, url.searchParams.has("download")); return; }
+      if (packMatch[3] === "file") { await streamFile(req, res, real, url.searchParams.has("download"), this.activity); return; }
       if (file.cachedImage) { await this.streamImage(req, res, pack, file.cachedImage); return; }
       json(res, { error: "Not found" }, 404); return;
     }
@@ -305,7 +321,7 @@ export class DownloadedSharing {
       const item = this.app.getDownloadedStore().getById(Number(match[1]));
       if (!item) { json(res, { error: "Item not found" }, 404); return; }
       if (match[2] === "file" && item.kind === "pack") { json(res, { error: "Browse the pack files" }, 404); return; }
-      if (match[2] === "file") { await streamFile(req, res, item.filePath, url.searchParams.has("download")); return; }
+      if (match[2] === "file") { await streamFile(req, res, item.filePath, url.searchParams.has("download"), this.activity); return; }
       if (item.cachedImage) { await this.streamImage(req, res, item, item.cachedImage); return; }
     }
     json(res, { error: "Not found" }, 404);

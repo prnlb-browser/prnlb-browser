@@ -150,3 +150,21 @@ document.getElementById("close").addEventListener("click", () => { video.pause()
 player.addEventListener("close", () => { video.pause(); video.removeAttribute("src"); video.load(); });
 
 loadFilters().then(loadItems).catch(error => { status.textContent = error.message; });
+
+// Use a separate identity per page so closing one tab does not remove another.
+const sharingClient = Array.from(crypto.getRandomValues(new Uint8Array(18)), value => value.toString(16).padStart(2, "0")).join("");
+let presenceTimer;
+function sharingHeartbeat() {
+  fetch(`${sharingBase}presence?client=${sharingClient}`, { cache: "no-store" }).catch(() => {});
+}
+function startSharingPresence() {
+  clearInterval(presenceTimer);
+  sharingHeartbeat();
+  presenceTimer = setInterval(sharingHeartbeat, 25_000);
+}
+window.addEventListener("pagehide", () => {
+  clearInterval(presenceTimer);
+  navigator.sendBeacon(`${sharingBase}presence?client=${sharingClient}`);
+});
+window.addEventListener("pageshow", startSharingPresence);
+startSharingPresence();

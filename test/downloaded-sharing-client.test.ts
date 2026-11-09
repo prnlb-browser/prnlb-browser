@@ -37,7 +37,15 @@ test("sharing browses and searches a pack, plays and downloads children, and ret
   get("search").value = "pack";
   const requests: string[] = [];
   const base = "/session/signed-token/";
+  const windowListeners = new Map<string, () => void>();
+  const beacons: string[] = [];
+  let heartbeat: (() => void) | undefined;
   const context = vm.createContext({
+    crypto: { getRandomValues: (values: Uint8Array) => values.fill(1) }, Uint8Array,
+    window: { addEventListener: (name: string, callback: () => void) => windowListeners.set(name, callback) },
+    navigator: { sendBeacon: (url: string) => { beacons.push(url); return true; } },
+    setInterval: (callback: () => void) => { heartbeat = callback; return 1; },
+    clearInterval: () => { heartbeat = undefined; },
     location: { pathname: base }, URLSearchParams, setTimeout, clearTimeout,
     document: { getElementById: get, createElement: () => new Element(), querySelector: () => get("filters") },
     fetch: async (url: string) => {
@@ -51,6 +59,14 @@ test("sharing browses and searches a pack, plays and downloads children, and ret
   });
   vm.runInContext(readFileSync("public/sharing/sharing.js", "utf8"), context);
   await new Promise(resolve => setImmediate(resolve));
+  assert.ok(requests.some(url => url.startsWith(base + "presence?client=")));
+  heartbeat!();
+  windowListeners.get("pagehide")!();
+  assert.equal(heartbeat, undefined);
+  assert.equal(beacons.length, 1);
+  assert.ok(beacons[0].startsWith(base + "presence?client="));
+  windowListeners.get("pageshow")!();
+  assert.equal(typeof heartbeat, "function");
   const library = get("library");
   assert.equal(library.children[0].children.at(-1)?.textContent, "Browse files");
   await library.children[0].children.at(-1)!.fire("click");
