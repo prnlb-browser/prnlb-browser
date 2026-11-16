@@ -96,7 +96,9 @@ Keep the app running. While an authenticated sharing page is connected or a file
 is being transferred, the desktop app prevents automatic system sleep while
 allowing the screen to turn off. Closing the last page releases this immediately
 when the browser sends its goodbye; lost connections expire after 90 seconds.
-Stopping sharing also allows sleep again. Playback depends on browser format support. Use a trusted local network and do not forward
+Torrent custom scripts also keep the computer awake until they exit, fail, or finish
+cancelling. Sleep is allowed again once all scripts have stopped and no sharing
+clients or transfers remain. Playback depends on browser format support. Use a trusted local network and do not forward
 the sharing port to the internet.
 
 A credentials-free `config.template.json` is bundled with the app so the

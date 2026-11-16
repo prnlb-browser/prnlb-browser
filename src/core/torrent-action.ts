@@ -59,6 +59,15 @@ interface Dependencies {
 }
 
 export class TorrentActions {
+  private activeScripts = 0;
+  private readonly scriptListeners = new Set<(active: boolean) => void>();
+  readonly scriptActivity = {
+    subscribe: (listener: (active: boolean) => void): (() => void) => {
+      this.scriptListeners.add(listener);
+      listener(this.activeScripts > 0);
+      return () => { this.scriptListeners.delete(listener); };
+    },
+  };
   private readonly tasks = new Map<string, TorrentTask>();
   private readonly controllers = new Map<string, AbortController>();
   private readonly listeners = new Set<() => void>();
@@ -68,6 +77,15 @@ export class TorrentActions {
   constructor(private readonly app: AppContext, private readonly deps: Dependencies = {
     download: fetchTorrent, execute: runScript, refresh: scanDownloadedFolder,
   }) {}
+
+  private scriptStarted(): () => void {
+    this.activeScripts++;
+    if (this.activeScripts === 1) for (const listener of this.scriptListeners) listener(true);
+    return () => {
+      this.activeScripts--;
+      if (this.activeScripts === 0) for (const listener of this.scriptListeners) listener(false);
+    };
+  }
 
   list(): TorrentTask[] { return [...this.tasks.values()].reverse().map((task) => ({ ...task })); }
   subscribe(listener: () => void): () => void { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
@@ -150,8 +168,13 @@ export class TorrentActions {
       await writeFile(script, (process.platform === "win32" ? '\uFEFF$ErrorActionPreference = "Stop"\n' : "") + config.torrentAction!.script, { mode: 0o600 });
       signal.throwIfAborted();
       task.stage = "running"; this.changed();
-      task.exitCode = await this.deps.execute(script, { ...process.env, TORRENT_FILE: torrent,
-        DOWNLOADED_FOLDER: config.downloadedFolder!, TOPIC_URL: input.topicUrl, TOPIC_TITLE: input.title }, directory, signal, append);
+      const scriptStopped = this.scriptStarted();
+      try {
+        task.exitCode = await this.deps.execute(script, { ...process.env, TORRENT_FILE: torrent,
+          DOWNLOADED_FOLDER: config.downloadedFolder!, TOPIC_URL: input.topicUrl, TOPIC_TITLE: input.title }, directory, signal, append);
+      } finally {
+        scriptStopped();
+      }
       signal.throwIfAborted();
       if (task.exitCode !== 0) throw new Error(`Script failed (exit code ${task.exitCode ?? "signal"})`);
       if (config.torrentAction!.refreshAfterSuccess) {

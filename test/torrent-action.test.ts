@@ -9,6 +9,8 @@ import { TorrentActions, normalizeTorrentAction } from "../src/core/torrent-acti
 import { trackerUrl, validateTorrent } from "../src/core/scraping/torrent.js";
 import { runScript } from "../src/core/script-process.js";
 import type { AppContext } from "../src/core/server/context.js";
+import { keepAwakeWhileActive } from "../src/core/power-save.js";
+import { SharingActivity } from "../src/downloaded/sharing-activity.js";
 
 const torrent = Buffer.from("d4:infod4:name4:testee");
 const input = { torrentUrl: "https://pornolab.net/forum/dl.php?t=123", topicUrl: "https://pornolab.net/forum/viewtopic.php?t=123", title: "Title $() `quoted`" };
@@ -23,6 +25,85 @@ function fixture(folder: string) {
   const app = { loadConfig: () => config } as AppContext;
   return { app, config };
 }
+
+test("concurrent torrent scripts and sharing hold independent sleep blockers", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "prnlb-task-awake-"));
+  const { app, config } = fixture(folder);
+  config.torrentAction!.refreshAfterSuccess = false;
+  const releases: (() => void)[] = [];
+  const manager = new TorrentActions(app, {
+    download: async () => torrent,
+    execute: async () => { await new Promise<void>(resolve => releases.push(resolve)); return 0; },
+    refresh: async () => assert.fail("refresh disabled"),
+  });
+  const sharing = new SharingActivity();
+  const blockers = new Set<number>();
+  let nextId = 0;
+  const blocker = {
+    start(type: "prevent-app-suspension") {
+      assert.equal(type, "prevent-app-suspension");
+      const id = nextId++; blockers.add(id); return id;
+    },
+    stop(id: number) { return blockers.delete(id); },
+  };
+  const stopScripts = keepAwakeWhileActive(manager.scriptActivity, blocker);
+  const stopSharing = keepAwakeWhileActive(sharing, blocker);
+  try {
+    assert.equal(blockers.size, 0);
+    manager.start(input);
+    manager.start({ ...input, torrentUrl: "dl.php?t=456", topicUrl: "viewtopic.php?t=456" });
+    await waitUntil(() => releases.length === 2);
+    assert.equal(blockers.size, 1);
+    sharing.heartbeat("viewer");
+    assert.equal(blockers.size, 2);
+    sharing.clear();
+    assert.equal(blockers.size, 1, "stopping sharing must not release the script blocker");
+    releases[0]();
+    await waitUntil(() => manager.list().some(task => task.finishedAt !== undefined));
+    assert.equal(blockers.size, 1, "the second script still needs its blocker");
+    sharing.heartbeat("viewer");
+    releases[1]();
+    await waitUntil(() => manager.list().every(task => task.finishedAt !== undefined));
+    assert.equal(blockers.size, 1, "script completion must not release the sharing blocker");
+    sharing.clear();
+    assert.equal(blockers.size, 0);
+  } finally {
+    releases.forEach(release => release());
+    await manager.close(); stopScripts(); stopSharing(); sharing.clear();
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("script sleep blocker releases on failure, cancellation and shutdown", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "prnlb-task-awake-stop-"));
+  const { app } = fixture(folder);
+  try {
+    for (const outcome of ["exit", "throw", "cancel", "close"] as const) {
+      const states: boolean[] = [];
+      let entered = false;
+      const manager = new TorrentActions(app, {
+        download: async () => torrent,
+        execute: async (_file, _env, _cwd, signal) => {
+          entered = true;
+          if (outcome === "throw") throw new Error("Cannot spawn script");
+          if (outcome === "exit") return 7;
+          await delay(10_000, undefined, { signal });
+          return 0;
+        },
+        refresh: async () => assert.fail("refresh must not run"),
+      });
+      const unsubscribe = manager.scriptActivity.subscribe(active => states.push(active));
+      try {
+        const task = manager.start(input);
+        await waitUntil(() => entered);
+        if (outcome === "cancel") manager.cancel(task.id);
+        if (outcome === "close") await manager.close();
+        await waitUntil(() => manager.list()[0].finishedAt !== undefined);
+        assert.deepEqual(states, [false, true, false], outcome);
+      } finally { await manager.close(); unsubscribe(); }
+    }
+  } finally { await rm(folder, { recursive: true, force: true }); }
+});
 
 test("torrent validation rejects login HTML, invalid bencode and unsafe tracker URLs", () => {
   validateTorrent(torrent);

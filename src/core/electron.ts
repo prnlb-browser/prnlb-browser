@@ -250,13 +250,18 @@ app.whenReady().then(async () => {
 
     const { port, app: serverApp } = await startServer({ staticDir: publicDir, userDataDir, port: 0, trashItem: (filePath) => shell.trashItem(filePath) });
     const releaseSleepBlocker = keepAwakeWhileActive(serverApp.sharing.activity, powerSaveBlocker);
+    const releaseTorrentSleepBlocker = keepAwakeWhileActive(serverApp.torrentActions.scriptActivity, powerSaveBlocker);
     let tasksStopped = false;
     app.on("before-quit", (event) => {
       if (tasksStopped) return;
       event.preventDefault();
       releaseSleepBlocker();
       serverApp.sharing.close();
-      void serverApp.torrentActions.close().finally(() => { tasksStopped = true; app.quit(); });
+      void serverApp.torrentActions.close().finally(() => {
+        releaseTorrentSleepBlocker();
+        tasksStopped = true;
+        app.quit();
+      });
     });
     serverApp.setNavigator((item, destination) => navigateToItem(item, destination, serverApp));
     console.log(`✅ Electron server started on random port ${port}`);
