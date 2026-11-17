@@ -131,16 +131,20 @@ captchaCodeInput.addEventListener("keydown", (e) => {
 });
 
 // --- Tabs ---
+const tabScrollPositions = new Map();
 // Shared by tab-button clicks and any code that needs to jump to a tab
 // programmatically (e.g. the actress card's quick-action buttons).
 function switchToTab(tabName) {
   const tabBtn = document.querySelector(`.tab[data-tab="${tabName}"]`);
   const tabContent = document.getElementById(`tab-${tabName}`);
   if (!tabBtn || !tabContent) return;
+  const previousContent = document.querySelector(".tab-content.active");
+  if (previousContent) tabScrollPositions.set(previousContent.id, previousContent.scrollTop);
   tabs.forEach((t) => t.classList.remove("active"));
   tabContents.forEach((tc) => tc.classList.remove("active"));
   tabBtn.classList.add("active");
   tabContent.classList.add("active");
+  tabContent.scrollTop = tabScrollPositions.get(tabContent.id) || 0;
   if (tabName === "config") { refreshUsageStats(); loadConfigTags(); }
   if (tabName === "results") { loadForums(); loadAllResultsKnownTags(); loadResults(); }
   if (tabName === "downloaded") { loadAllKnownTags(); }

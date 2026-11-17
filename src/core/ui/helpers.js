@@ -170,3 +170,12 @@ function showStatus(el, msg, isError) {
     el.className = "status-msg";
   }, 3000);
 }
+
+// Shared by local picture pickers in Downloaded, pack files, and Actress.
+async function readImageFile(file) {
+  if (file.size > 15 * 1024 * 1024) throw new Error("Select an image up to 15 MB");
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}

@@ -60,10 +60,10 @@ function actressMatchesSearch(actress) {
 function renderActressCard(a) {
   const src = buildActressImageSrc(a.cachedImage, a.id);
   return `
-      <div class="actress-tile" data-id="${a.id}" draggable="${actressGroupedView}">
+      <div class="actress-tile" data-id="${a.id}" tabindex="0" draggable="${actressGroupedView}">
         <div class="actress-tile-thumb-wrap">
           ${src
-            ? `<img class="actress-tile-thumb" src="${src}" alt="" loading="lazy" onerror="this.style.display='none'" />`
+            ? `<img class="actress-tile-thumb" src="${src}" alt="" draggable="false" loading="lazy" onerror="this.style.display='none'" />`
             : `<div class="actress-tile-placeholder">🎭</div>`}
           <button class="actress-tile-fav${a.isFavorite ? " actress-tile-fav--active" : ""}" data-action="toggle-favorite" data-id="${a.id}" title="${a.isFavorite ? t("Remove from favorites") : t("Add to favorites")}" type="button">${a.isFavorite ? "★" : "☆"}</button>
           <div class="actress-tile-quick-actions">
@@ -77,6 +77,7 @@ function renderActressCard(a) {
 }
 
 function renderActressTiles() {
+  closeActressContextMenu();
   const visible = actressItems.filter(actressMatchesSearch);
 
   actressCountEl.textContent = visible.length ? t("{count} actress(es)", { count: visible.length }) : "";
@@ -220,8 +221,146 @@ async function moveActressToGroup(id, groupId) {
     renderActressTiles();
   } catch (err) {
     console.error("Failed to move actress:", err);
+    alert(t("Failed to move actress"));
   }
 }
+
+// Keep the menu outside the scrolling tab so it is never clipped by the list.
+const actressContextMenu = document.createElement("div");
+actressContextMenu.className = "actress-context-menu";
+actressContextMenu.setAttribute("role", "menu");
+actressContextMenu.hidden = true;
+document.body.appendChild(actressContextMenu);
+let actressContextTarget = null;
+
+function closeActressContextMenu(restoreFocus = false) {
+  actressContextMenu.hidden = true;
+  if (restoreFocus && actressContextTarget?.isConnected) actressContextTarget.focus({ preventScroll: true });
+  actressContextTarget = null;
+}
+
+function openActressMoveSubmenu() {
+  const submenu = actressContextMenu.querySelector(".actress-move-submenu");
+  submenu.hidden = false;
+  actressContextMenu.querySelector("[aria-haspopup]").setAttribute("aria-expanded", "true");
+  const menuRect = actressContextMenu.getBoundingClientRect();
+  actressContextMenu.classList.toggle("actress-context-menu--left", menuRect.right + submenu.offsetWidth > window.innerWidth - 8);
+  submenu.style.top = `${Math.min(0, window.innerHeight - 8 - menuRect.top - submenu.offsetHeight)}px`;
+}
+
+actressContainer.addEventListener("contextmenu", (event) => {
+  const tile = event.target.closest(".actress-tile");
+  if (!tile) return;
+  const actress = actressItems.find((item) => item.id === Number(tile.dataset.id));
+  if (!actress) return;
+  event.preventDefault();
+  closeActressContextMenu();
+  actressContextTarget = tile;
+  actressContextMenu.dataset.actressId = String(actress.id);
+  actressContextMenu.classList.remove("actress-context-menu--left");
+  actressContextMenu.innerHTML = `<button type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false">${esc(t("Move to…"))}<span aria-hidden="true">▸</span></button>
+    <div class="actress-move-submenu" role="menu" aria-label="${esc(t("Move to…"))}" hidden>${actressGroups.map((group) =>
+      `<button type="button" role="menuitem" data-move-group="${group.id}" ${group.id === actress.groupId ? 'disabled aria-current="true"' : ""}><span>${esc(group.name)}</span>${group.id === actress.groupId ? '<span aria-hidden="true">✓</span>' : ""}</button>`).join("")}</div>`;
+  actressContextMenu.hidden = false;
+  const rect = tile.getBoundingClientRect();
+  const x = event.clientX || rect.left;
+  const y = event.clientY || rect.top;
+  actressContextMenu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - actressContextMenu.offsetWidth - 8))}px`;
+  actressContextMenu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - actressContextMenu.offsetHeight - 8))}px`;
+  const trigger = actressContextMenu.querySelector("[aria-haspopup]");
+  trigger.addEventListener("pointerenter", openActressMoveSubmenu);
+  trigger.focus({ preventScroll: true });
+});
+
+actressContextMenu.addEventListener("click", (event) => {
+  const groupButton = event.target.closest("[data-move-group]");
+  if (groupButton && !groupButton.disabled) {
+    const id = Number(actressContextMenu.dataset.actressId);
+    const groupId = Number(groupButton.dataset.moveGroup);
+    closeActressContextMenu(true);
+    moveActressToGroup(id, groupId);
+  } else if (event.target.closest("[aria-haspopup]")) {
+    openActressMoveSubmenu();
+  }
+});
+
+actressContextMenu.addEventListener("keydown", (event) => {
+  if (event.key === "ArrowRight") {
+    event.preventDefault();
+    openActressMoveSubmenu();
+    actressContextMenu.querySelector("[data-move-group]:not(:disabled)")?.focus();
+  } else if (event.key === "ArrowLeft") {
+    event.preventDefault();
+    actressContextMenu.querySelector(".actress-move-submenu").hidden = true;
+    const trigger = actressContextMenu.querySelector("[aria-haspopup]");
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.focus();
+  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    openActressMoveSubmenu();
+    const buttons = [...actressContextMenu.querySelectorAll("[data-move-group]:not(:disabled)")];
+    const index = buttons.indexOf(document.activeElement);
+    buttons[(index + (event.key === "ArrowDown" ? 1 : buttons.length - 1)) % buttons.length]?.focus();
+  } else if (event.key === "Escape" || event.key === "Tab") {
+    closeActressContextMenu(event.key === "Escape");
+  }
+});
+document.addEventListener("pointerdown", (event) => {
+  if (!actressContextMenu.contains(event.target)) closeActressContextMenu();
+});
+document.addEventListener("scroll", (event) => {
+  if (!actressContextMenu.contains(event.target)) closeActressContextMenu();
+}, true);
+window.addEventListener("resize", () => closeActressContextMenu());
+
+// Native page edge scrolling no longer reaches this tab's independent scroll area.
+const actressScrollPane = document.getElementById("tab-actress");
+let actressDragScrollFrame = null;
+let actressDragPointer = null;
+let actressDragScrollTime = null;
+
+function stopActressDragScroll() {
+  if (actressDragScrollFrame !== null) cancelAnimationFrame(actressDragScrollFrame);
+  actressDragScrollFrame = null;
+  actressDragPointer = null;
+  actressDragScrollTime = null;
+}
+
+function scrollDuringActressDrag(time) {
+  actressDragScrollFrame = null;
+  if (draggedActressId === null || !actressDragPointer) return;
+  const rect = actressScrollPane.getBoundingClientRect();
+  const { x, y } = actressDragPointer;
+  const elapsed = Math.min(32, actressDragScrollTime === null ? 16 : time - actressDragScrollTime);
+  actressDragScrollTime = time;
+  if (x >= rect.left && x <= rect.right && y >= rect.top - 32 && y <= rect.bottom + 32) {
+    const edge = Math.min(56, rect.height / 3);
+    const speed = y < rect.top + edge ? -Math.min(1, (rect.top + edge - y) / edge)
+      : y > rect.bottom - edge ? Math.min(1, (y - rect.bottom + edge) / edge) : 0;
+    actressScrollPane.scrollTop += speed * elapsed * 0.7;
+  }
+  actressDragScrollFrame = requestAnimationFrame(scrollDuringActressDrag);
+}
+
+document.addEventListener("dragover", (event) => {
+  if (draggedActressId === null) return;
+  actressDragPointer = { x: event.clientX, y: event.clientY };
+  if (actressDragScrollFrame === null) actressDragScrollFrame = requestAnimationFrame(scrollDuringActressDrag);
+});
+function finishActressDrag() {
+  stopActressDragScroll();
+  actressContainer.querySelectorAll(".actress-tile--dragging, .actress-group-section--drag-over").forEach((element) => {
+    element.classList.remove("actress-tile--dragging", "actress-group-section--drag-over");
+  });
+  draggedActressId = null;
+  setTimeout(() => { suppressNextActressClick = false; }, 0);
+}
+
+document.addEventListener("drop", finishActressDrag);
+document.addEventListener("dragend", finishActressDrag);
+document.addEventListener("dragleave", (event) => {
+  if (!event.relatedTarget) stopActressDragScroll();
+});
 
 btnNewActressGroup.addEventListener("click", createActressGroup);
 actressGroupSaveBtn.addEventListener("click", saveActressGroup);
@@ -299,19 +438,13 @@ actressContainer.addEventListener("click", (e) => {
 actressContainer.addEventListener("dragstart", (e) => {
   const tile = e.target.closest(".actress-tile[draggable='true']");
   if (!tile) return;
+  closeActressContextMenu();
   draggedActressId = parseInt(tile.dataset.id, 10);
   suppressNextActressClick = true;
   e.dataTransfer.effectAllowed = "move";
   e.dataTransfer.setData("text/plain", String(draggedActressId));
+  e.dataTransfer.setDragImage(tile, tile.offsetWidth / 2, 24);
   tile.classList.add("actress-tile--dragging");
-});
-
-actressContainer.addEventListener("dragend", (e) => {
-  const tile = e.target.closest(".actress-tile");
-  if (tile) tile.classList.remove("actress-tile--dragging");
-  actressContainer.querySelectorAll(".actress-group-section--drag-over").forEach((section) => section.classList.remove("actress-group-section--drag-over"));
-  draggedActressId = null;
-  setTimeout(() => { suppressNextActressClick = false; }, 0);
 });
 
 actressContainer.addEventListener("dragover", (e) => {
@@ -365,6 +498,8 @@ const actressImageImg = document.getElementById("actress-image-img");
 const actressImagePlaceholder = document.getElementById("actress-image-placeholder");
 const actressImageUrlInput = document.getElementById("actress-image-url");
 const actressApplyImageBtn = document.getElementById("actress-apply-image");
+const actressChooseImageBtn = document.getElementById("actress-choose-image");
+const actressImageUpload = document.getElementById("actress-image-upload");
 const actressClearImageBtn = document.getElementById("actress-clear-image");
 const actressImageStatus = document.getElementById("actress-image-status");
 const actressModalStatus = document.getElementById("actress-modal-status");
@@ -379,8 +514,11 @@ let actressModalIsFavorite = false;
 let actressModalCachedImage = null;
 let actressModalPostImage = null; // source URL behind the current cachedImage
 let actressModalPendingImageUrl = null; // remote URL previewed from web search, not yet resolved/downloaded
+let actressModalPendingImageData = null; // local file previewed until Save
 let actressModalWasNewRecord = false; // true if this session's record was auto-created (no id when opened)
 let actressModalOriginalPostImage = null; // server postImage at open time, to revert to on cancel
+let actressModalOriginalCachedImage = null;
+let actressModalSession = 0;
 
 function renderActressModalFavorite() {
   actressModalFavoriteBtn.textContent = actressModalIsFavorite ? "★" : "☆";
@@ -463,6 +601,12 @@ actressOtherNameInput.addEventListener("keydown", (e) => {
 });
 
 function updateActressImagePreview() {
+  if (actressModalPendingImageData) {
+    actressImageImg.src = actressModalPendingImageData;
+    actressImageImg.style.display = "block";
+    actressImagePlaceholder.style.display = "none";
+    return;
+  }
   // A web search result that hasn't been resolved/downloaded yet takes
   // priority: preview it straight from the internet until Save or
   // Download/Resolve pulls down a local copy.
@@ -492,6 +636,10 @@ function updateActressImagePreview() {
 // (create) when `actress` is null. `prefillName` seeds the Name field when
 // creating from an unresolved Cast link.
 function openActressModal(actress, prefillName) {
+  actressModalSession++;
+  actressChooseImageBtn.disabled = actressApplyImageBtn.disabled = actressClearImageBtn.disabled = false;
+  actressModalPendingImageData = null;
+  actressImageUpload.value = "";
   actressModalId = actress ? actress.id : null;
   actressModalIsFavorite = actress?.isFavorite ?? false;
   renderActressModalFavorite();
@@ -501,6 +649,7 @@ function openActressModal(actress, prefillName) {
   actressModalPendingImageUrl = null;
   actressModalWasNewRecord = !actress;
   actressModalOriginalPostImage = actress ? actress.postImage : null;
+  actressModalOriginalCachedImage = actress ? actress.cachedImage : null;
 
   actressIdInput.value = actressModalId ? String(actressModalId) : "";
   actressModalTitle.textContent = actress ? t("🎭 Actress") : t("🎭 New actress");
@@ -520,6 +669,9 @@ function openActressModal(actress, prefillName) {
 }
 
 function closeActressModal() {
+  actressModalSession++;
+  actressModalPendingImageData = null;
+  actressImageUpload.value = "";
   actressModal.hidden = true;
   actressModalId = null;
   actressModalOtherNames = [];
@@ -528,6 +680,7 @@ function closeActressModal() {
   actressModalPendingImageUrl = null;
   actressModalWasNewRecord = false;
   actressModalOriginalPostImage = null;
+  actressModalOriginalCachedImage = null;
 }
 
 // Web search / "Apply URL" / "Clear" all PATCH the record straight away
@@ -546,12 +699,22 @@ async function discardActressModalChanges() {
       // best-effort cleanup; nothing more we can do here
     }
     await loadActresses();
-  } else if (actressModalId && actressModalPostImage !== actressModalOriginalPostImage) {
+  } else if (actressModalId && (actressModalPostImage !== actressModalOriginalPostImage
+    || actressModalCachedImage !== actressModalOriginalCachedImage)) {
     try {
+      const fields = { id: actressModalId, postImageUrl: actressModalOriginalPostImage };
+      // An uploaded picture has no source URL. Its unique cache file remains
+      // available even after Download/Resolve or Remove image changes the record.
+      if (!actressModalOriginalPostImage && actressModalOriginalCachedImage) {
+        const original = await fetch(buildActressImageSrc(actressModalOriginalCachedImage));
+        if (!original.ok) throw new Error("Failed to restore original picture");
+        fields.imageData = await readImageFile(await original.blob());
+        delete fields.postImageUrl;
+      }
       await fetch("/api/actresses/item", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: actressModalId, postImageUrl: actressModalOriginalPostImage }),
+        body: JSON.stringify(fields),
       });
       actressImageCacheBust.set(actressModalId, Date.now());
     } catch {
@@ -568,9 +731,10 @@ actressModal.addEventListener("click", (e) => {
   if (e.target === actressModal) discardActressModalChanges();
 });
 
-async function createActressRecord(name, otherNames, postImageUrl) {
+async function createActressRecord(name, otherNames, postImageUrl, imageData) {
   const body = { name, otherNames, isFavorite: actressModalIsFavorite };
-  if (postImageUrl) body.postImageUrl = postImageUrl;
+  if (imageData) body.imageData = imageData;
+  else if (postImageUrl) body.postImageUrl = postImageUrl;
   const res = await fetch("/api/actresses", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -597,6 +761,7 @@ async function applyActressImageUrl(url) {
   actressImageStatus.className = "status-msg";
   actressApplyImageBtn.disabled = true;
   actressClearImageBtn.disabled = true;
+  actressChooseImageBtn.disabled = true;
   try {
     if (!actressModalId) {
       // Not yet persisted — create the bare record now so the image PATCH
@@ -618,6 +783,7 @@ async function applyActressImageUrl(url) {
     actressModalCachedImage = data.cachedImage || null;
     actressModalPostImage = data.postImage || null;
     actressModalPendingImageUrl = null; // now backed by a local cached copy
+    actressModalPendingImageData = null;
     actressImageCacheBust.set(actressModalId, Date.now());
     updateActressImagePreview();
     actressImageStatus.textContent = actressModalCachedImage ? t("✅ Image updated") : t("⚠️ Couldn't resolve — original kept");
@@ -629,12 +795,43 @@ async function applyActressImageUrl(url) {
   } finally {
     actressApplyImageBtn.disabled = false;
     actressClearImageBtn.disabled = false;
+    actressChooseImageBtn.disabled = false;
   }
 }
 
 actressApplyImageBtn.addEventListener("click", () => applyActressImageUrl(actressImageUrlInput.value.trim()));
 
+actressChooseImageBtn.addEventListener("click", () => actressImageUpload.click());
+actressImageUpload.addEventListener("change", async () => {
+  const file = actressImageUpload.files[0];
+  if (!file) return;
+  actressChooseImageBtn.disabled = actressApplyImageBtn.disabled = actressClearImageBtn.disabled = true;
+  actressSaveBtn.disabled = actressCancelBtn.disabled = true;
+  const session = actressModalSession;
+  try {
+    const imageData = await readImageFile(file);
+    if (actressModal.hidden || actressModalSession !== session) return;
+    actressModalPendingImageData = imageData;
+    actressModalPendingImageUrl = null;
+    actressImageUrlInput.value = "";
+    updateActressImagePreview();
+    actressImageStatus.textContent = t("Picture selected. Save to apply.");
+    actressImageStatus.className = "status-msg success";
+  } catch (error) {
+    if (actressModalSession !== session) return;
+    actressImageStatus.textContent = error.message;
+    actressImageStatus.className = "status-msg error";
+  } finally {
+    if (actressModalSession === session) {
+      actressChooseImageBtn.disabled = actressApplyImageBtn.disabled = actressClearImageBtn.disabled = false;
+      actressSaveBtn.disabled = actressCancelBtn.disabled = false;
+      actressImageUpload.value = "";
+    }
+  }
+});
+
 actressClearImageBtn.addEventListener("click", async () => {
+  actressModalPendingImageData = null;
   actressImageUrlInput.value = "";
   actressModalPendingImageUrl = null;
   if (!actressModalId) {
@@ -680,7 +877,8 @@ actressSaveBtn.addEventListener("click", async () => {
       const fields = { id: actressModalId, name, otherNames: actressModalOtherNames, isFavorite: actressModalIsFavorite };
       // A web-search photo is only previewed from the internet until now —
       // saving is what actually resolves and downloads a local copy of it.
-      if (actressModalPendingImageUrl) fields.postImageUrl = actressModalPendingImageUrl;
+      if (actressModalPendingImageData) fields.imageData = actressModalPendingImageData;
+      else if (actressModalPendingImageUrl) fields.postImageUrl = actressModalPendingImageUrl;
       const res = await fetch("/api/actresses/item", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -688,9 +886,9 @@ actressSaveBtn.addEventListener("click", async () => {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Save failed");
-      if (fields.postImageUrl) actressImageCacheBust.set(actressModalId, Date.now());
+      if (fields.postImageUrl || fields.imageData) actressImageCacheBust.set(actressModalId, Date.now());
     } else {
-      const created = await createActressRecord(name, actressModalOtherNames, actressModalPendingImageUrl);
+      const created = await createActressRecord(name, actressModalOtherNames, actressModalPendingImageUrl, actressModalPendingImageData);
       if (!created) throw new Error("Save failed");
     }
     await loadActresses();
@@ -752,6 +950,7 @@ async function applyActressLookupDetails(details, providerId) {
   if (details.imageUrl) {
     actressImageUrlInput.value = details.imageUrl;
     actressModalPendingImageUrl = details.imageUrl;
+    actressModalPendingImageData = null;
     if (providerId === "iafd") {
       // IAFD can block direct renderer image loads. Use the downloader's
       // browser fallback immediately, just as Download / Resolve does.

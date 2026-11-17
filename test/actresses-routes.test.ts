@@ -231,3 +231,38 @@ describe("actress routes", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });
+
+it("stores local pictures for new and existing actresses and rejects invalid uploads atomically", async () => {
+  const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), "prnlb-actress-upload-"));
+  const uploadStore = new ActressStore(path.join(uploadDir, "data.db"));
+  const imageData = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jB9kAAAAASUVORK5CYII=";
+  async function request(method: string, url: string, body: unknown) {
+    const { ctx, captured } = makeCtx(method, url, body);
+    ctx.app = { getActressStore: () => uploadStore, userDataDir: uploadDir, loadConfig: () => ({}) } as typeof ctx.app;
+    await handleActressRoutes(ctx as never);
+    return { status: captured.status, body: JSON.parse(captured.body as string) };
+  }
+  try {
+    const created = await request("POST", "/api/actresses", { name: "Local Picture", imageData });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.postImage, null);
+    assert.match(created.body.cachedImage, /\.png$/);
+    const original = created.body.cachedImage;
+    const bytes = fs.readFileSync(path.join(uploadDir, ".images", original));
+    assert.deepEqual(bytes, Buffer.from(imageData.split(",")[1]!, "base64"));
+    const updated = await request("PATCH", "/api/actresses/item", { id: created.body.id, imageData });
+    assert.equal(updated.status, 200);
+    assert.notEqual(updated.body.cachedImage, original);
+    const invalid = await request("PATCH", "/api/actresses/item", { id: created.body.id, name: "Do not save", imageData: "data:image/png;base64,SGVsbG8=" });
+    assert.equal(invalid.status, 400);
+    assert.equal(uploadStore.getById(created.body.id)?.name, "Local Picture");
+    assert.equal(uploadStore.getById(created.body.id)?.cachedImage, updated.body.cachedImage);
+    const badCreate = await request("POST", "/api/actresses", { name: "Invalid", imageData: "bad" });
+    assert.equal(badCreate.status, 400);
+    assert.equal(uploadStore.getAll().length, 1);
+    assert.deepEqual(fs.readFileSync(path.join(uploadDir, ".images", original)), bytes);
+  } finally {
+    uploadStore.close();
+    fs.rmSync(uploadDir, { recursive: true, force: true });
+  }
+});

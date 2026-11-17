@@ -4,7 +4,7 @@ import * as os from "node:os";
 import { createWorker, PSM, type Worker } from "tesseract.js";
 import type { Page } from "playwright-core";
 import { downloadAndCacheImage } from "../core/images/downloader.js";
-import { validatedDownloadedImage } from "./images.js";
+import { validatedCachedImage } from "../core/images/local.js";
 import type { PackTopicFile } from "./pack.js";
 
 /** Keep full filenames and punctuation; uncertain OCR must not guess a nearby file. */
@@ -55,7 +55,7 @@ export async function extractPackOcrFiles(page: Page, imagesDir: string, signal?
       signal?.throwIfAborted();
       try {
         const downloaded = await downloadAndCacheImage(url, `pack-ocr:${url}`, imagesDir, signal);
-        const cached = downloaded && validatedDownloadedImage(imagesDir, downloaded);
+        const cached = downloaded && validatedCachedImage(imagesDir, downloaded);
         if (!cached) continue;
         const source = fs.readFileSync(path.join(imagesDir, cached)).toString("base64");
         // Read only the header, enlarged to help small contact-sheet text.

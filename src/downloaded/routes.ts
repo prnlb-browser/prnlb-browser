@@ -1,5 +1,5 @@
 import { deleteDownloadedPath } from "./deletion.js";
-import { saveDownloadedImageData } from "./images.js";
+import { saveImageData } from "../core/images/local.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { ServerResponse } from "node:http";
@@ -473,7 +473,7 @@ export const handleDownloadedRoutes: RouteHandler = async ({ req, res, url, meth
 
       if ("imageData" in body) {
         const imagesDir = prepareImagesDirectory(path.dirname(item.filePath));
-        fields.cachedImage = saveDownloadedImageData(body.imageData, imagesDir, `downloaded:${id}:${Date.now()}:${Math.random()}`);
+        fields.cachedImage = saveImageData(body.imageData, imagesDir, `downloaded:${id}:${Date.now()}:${Math.random()}`);
         fields.postImage = null;
       } else if ("postImageUrl" in body) {
         const rawUrl = body.postImageUrl?.trim() ? body.postImageUrl.trim() : null;

@@ -844,14 +844,6 @@ editApplyPostImage.addEventListener("click", async () => {
   }
 });
 
-async function readDownloadedImageFile(file) {
-  if (file.size > 15 * 1024 * 1024) throw new Error("Select an image up to 15 MB");
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
-
 document.getElementById("edit-choose-post-image").addEventListener("click", () => document.getElementById("edit-post-image-upload").click());
 document.getElementById("edit-post-image-upload").addEventListener("change", async (event) => {
   const file = event.target.files[0];
@@ -861,7 +853,7 @@ document.getElementById("edit-post-image-upload").addEventListener("change", asy
   choose.disabled = editApplyPostImage.disabled = editClearPostImage.disabled = true;
   editPostImageStatus.textContent = t("Saving...");
   try {
-    const imageData = await readDownloadedImageFile(file);
+    const imageData = await readImageFile(file);
     const response = await fetch("/api/downloaded/item", {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: itemId, imageData }),
     });

@@ -1,9 +1,11 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { randomUUID } from "node:crypto";
 import type { AppContext } from "../core/server/context.js";
 import type { RouteHandler } from "../core/server/router.js";
 import { json, readJson } from "../core/server/http.js";
 import { downloadAndCacheImage } from "../core/images/downloader.js";
+import { saveImageData } from "../core/images/local.js";
 import { prepareImagesDirectory } from "../downloaded/scanner.js";
 import { getActressLookupProvider, getActressLookupProviders } from "../core/actress-lookup/registry.js";
 import { validateFolderPath } from "../core/fs-paths.js";
@@ -109,7 +111,7 @@ export const handleActressRoutes: RouteHandler = async ({ req, res, url, method,
   }
 
   if (url.pathname === "/api/actresses" && method === "POST") {
-    const body = await readJson<{ name?: string; otherNames?: unknown; postImageUrl?: string | null; groupId?: number; isFavorite?: boolean }>(req);
+    const body = await readJson<{ name?: string; otherNames?: unknown; postImageUrl?: string | null; imageData?: unknown; groupId?: number; isFavorite?: boolean }>(req);
     const name = body.name?.trim();
     if (!name) {
       json(res, { error: "name is required" }, 400);
@@ -124,10 +126,19 @@ export const handleActressRoutes: RouteHandler = async ({ req, res, url, method,
       json(res, { error: "isFavorite must be a boolean" }, 400);
       return true;
     }
-    const created = store.insert({ isFavorite: body.isFavorite, name, otherNames: body.otherNames, postImage: null, cachedImage: null, groupId: body.groupId });
+    let cachedImage: string | null = null;
+    if ("imageData" in body) {
+      try {
+        cachedImage = saveImageData(body.imageData, actressImagesDir(app), `actress:${randomUUID()}`);
+      } catch (error) {
+        json(res, { error: error instanceof Error ? error.message : "Invalid image" }, 400);
+        return true;
+      }
+    }
+    const created = store.insert({ isFavorite: body.isFavorite, name, otherNames: body.otherNames, postImage: null, cachedImage, groupId: body.groupId });
 
     const rawUrl = body.postImageUrl?.trim();
-    if (rawUrl) {
+    if (rawUrl && !("imageData" in body)) {
       const imagesDir = actressImagesDir(app);
       const cached = await downloadAndCacheImage(rawUrl, `actress-${created.id}`, imagesDir);
       if (cached) store.updateItem(created.id, { postImage: rawUrl, cachedImage: cached });
@@ -143,6 +154,7 @@ export const handleActressRoutes: RouteHandler = async ({ req, res, url, method,
       name?: string;
       otherNames?: unknown;
       postImageUrl?: string | null;
+      imageData?: unknown;
       groupId?: number;
       isFavorite?: boolean;
     }>(req);
@@ -176,7 +188,15 @@ export const handleActressRoutes: RouteHandler = async ({ req, res, url, method,
       fields.groupId = body.groupId;
     }
 
-    if ("postImageUrl" in body) {
+    if ("imageData" in body) {
+      try {
+        fields.cachedImage = saveImageData(body.imageData, actressImagesDir(app), `actress:${id}:${randomUUID()}`);
+        fields.postImage = null;
+      } catch (error) {
+        json(res, { error: error instanceof Error ? error.message : "Invalid image" }, 400);
+        return true;
+      }
+    } else if ("postImageUrl" in body) {
       const rawUrl = body.postImageUrl?.trim() ? body.postImageUrl.trim() : null;
       if (rawUrl) {
         const imagesDir = actressImagesDir(app);

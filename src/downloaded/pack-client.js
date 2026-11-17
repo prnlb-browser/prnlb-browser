@@ -208,7 +208,7 @@ async function applyPackFileImage() {
   const url = document.getElementById("pack-file-edit-url").value.trim();
   let fields;
   if (upload) {
-    const imageData = await readDownloadedImageFile(upload);
+    const imageData = await readImageFile(upload);
     fields = { imageData };
   } else fields = url ? { screenshotUrl: url } : { resetScreenshot: true };
   const updated = await mutatePackFile(file, fields);

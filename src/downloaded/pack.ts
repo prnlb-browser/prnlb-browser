@@ -1,4 +1,4 @@
-import { saveDownloadedImageData, validatedDownloadedImage } from "./images.js";
+import { saveImageData, validatedCachedImage } from "../core/images/local.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
@@ -231,13 +231,13 @@ export async function getPackFiles(
       // Existing bytes may be reused by source URL, never by the previous file assignment.
       const previous = oldFiles.find((old) => !old.imageOverride && old.screenshotUrl === match.image
         && old.cachedImage && fs.existsSync(path.join(imagesDir, old.cachedImage)));
-      if (previous?.cachedImage) cachedImage = validatedDownloadedImage(imagesDir, previous.cachedImage);
+      if (previous?.cachedImage) cachedImage = validatedCachedImage(imagesDir, previous.cachedImage);
       if (!cachedImage) {
         // Include the source: rematching a file must not overwrite bytes that
         // another member reused from its previous screenshot assignment.
         const downloaded = await downloadAndCacheImage(match.image,
           JSON.stringify([PACK_PREVIEW_VERSION, file.filePath, item.topicUrl, match.image]), imagesDir, signal);
-        if (downloaded) cachedImage = validatedDownloadedImage(imagesDir, downloaded);
+        if (downloaded) cachedImage = validatedCachedImage(imagesDir, downloaded);
       }
     }
     if (!file.imageOverride && !cachedImage) {
@@ -264,14 +264,14 @@ export async function editPackScreenshot(
   const imagesDir = prepareImagesDirectory(path.dirname(item.filePath));
   const key = `pack-file:${file.id}:${Date.now()}:${Math.random()}`;
   if (typeof source.imageData === "string") {
-    const cachedImage = saveDownloadedImageData(source.imageData, imagesDir, key);
+    const cachedImage = saveImageData(source.imageData, imagesDir, key);
     return { cachedImage, screenshotUrl: null, imageOverride: 1 };
   }
   if (typeof source.screenshotUrl !== "string") throw new Error("Provide an image URL or select an image file");
   const url = new URL(source.screenshotUrl.trim());
   if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("Use an HTTP or HTTPS image URL");
   const downloaded = await downloadAndCacheImage(url.href, key, imagesDir);
-  const cachedImage = downloaded ? validatedDownloadedImage(imagesDir, downloaded) : null;
+  const cachedImage = downloaded ? validatedCachedImage(imagesDir, downloaded) : null;
   if (!cachedImage) throw new Error("Unable to resolve or download the screenshot");
   return { cachedImage, screenshotUrl: url.href, imageOverride: 1 };
 }
