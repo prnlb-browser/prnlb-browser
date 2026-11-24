@@ -199,6 +199,7 @@ function setupGroupedToggle() {
   const errors: string[] = [];
   const source = readFileSync("src/actresses/client.js", "utf8");
   state.context.renderActressTiles = () => {};
+  state.context.populateActressFilterOptions = () => {};
   state.context.alert = (message: string) => errors.push(message);
   vm.runInContext(`
     const actressGroupedToggle = document.getElementById("actress-grouped-toggle");
@@ -237,5 +238,35 @@ test("Grouped toggle restores its previous value when saving fails", async () =>
   assert.equal(element("actress-grouped-toggle").checked, false);
   assert.equal(element("actress-grouped-toggle").disabled, false);
   assert.equal(vm.runInContext("actressGroupedView", context), false);
+  assert.deepEqual(errors, ["Save failed"]);
+});
+
+
+function setupActressSort() {
+  const state = setup();
+  const errors: string[] = [];
+  state.context.renderActressTiles = () => {};
+  state.context.alert = (message: string) => errors.push(message);
+  vm.runInContext(`const actressSortSelect = document.getElementById("actress-sort"); let actressSortMode = "name";`, state.context);
+  const source = readFileSync("src/actresses/client.js", "utf8");
+  vm.runInContext(source.slice(source.indexOf('actressSortSelect.addEventListener("change"'),
+    source.indexOf('actressGroupedToggle.addEventListener("change"')), state.context);
+  return { ...state, errors };
+}
+
+test("Actress sorting saves only its preference and rolls back after a failed save", async () => {
+  const { element, state, context, errors } = setupActressSort();
+  state.saved.downloadedFolder = "/latest-folder";
+  element("actress-sort").value = "downloaded";
+  await element("actress-sort").handlers.change();
+  assert.equal(state.saved.actressSort, "downloaded");
+  assert.equal(state.saved.downloadedFolder, "/latest-folder");
+  assert.equal(context.config.actressSort, "downloaded");
+  state.saveOk = false;
+  element("actress-sort").value = "results";
+  await element("actress-sort").handlers.change();
+  assert.equal(element("actress-sort").value, "downloaded");
+  assert.equal(vm.runInContext("actressSortMode", context), "downloaded");
+  assert.equal(element("actress-sort").disabled, false);
   assert.deepEqual(errors, ["Save failed"]);
 });

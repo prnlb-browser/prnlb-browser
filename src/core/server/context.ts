@@ -1,3 +1,5 @@
+import { DataEvents } from "../data-events.js";
+import { ActressCountService } from "../../actresses/counts.js";
 import { TorrentActions } from "../torrent-action.js";
 import * as path from "node:path";
 import type { CrawlProgress, ItemRef, NavigateDestination, TopicData } from "../types.js";
@@ -18,6 +20,8 @@ export interface CrawlState {
 }
 
 export class AppContext {
+  readonly dataEvents = new DataEvents();
+  readonly actressCounts = new ActressCountService(this);
   readonly torrentActions = new TorrentActions(this);
   readonly downloadedScanControllers = new Set<AbortController>();
   downloadedScanQueue: Promise<void> = Promise.resolve();
@@ -77,7 +81,7 @@ export class AppContext {
     if (!this.topicStore) {
       const config = this.loadConfig();
       const dbPath = path.isAbsolute(config.dbPath) ? config.dbPath : path.join(this.userDataDir, config.dbPath);
-      this.topicStore = createTopicStore(dbPath);
+      this.topicStore = createTopicStore(dbPath, () => this.dataEvents.changed("results"));
     }
     return this.topicStore;
   }
@@ -86,7 +90,7 @@ export class AppContext {
     if (!this.downloadedStore) {
       const config = this.loadConfig();
       const dbPath = path.isAbsolute(config.dbPath) ? config.dbPath : path.join(this.userDataDir, config.dbPath);
-      this.downloadedStore = createDownloadedStore(dbPath);
+      this.downloadedStore = createDownloadedStore(dbPath, () => this.dataEvents.changed("downloaded"));
     }
     return this.downloadedStore;
   }
@@ -95,7 +99,7 @@ export class AppContext {
     if (!this.actressStore) {
       const config = this.loadConfig();
       const dbPath = path.isAbsolute(config.dbPath) ? config.dbPath : path.join(this.userDataDir, config.dbPath);
-      this.actressStore = createActressStore(dbPath);
+      this.actressStore = createActressStore(dbPath, () => this.dataEvents.changed("actresses"));
     }
     return this.actressStore;
   }

@@ -74,7 +74,7 @@ function sortTopics(rows: TopicData[], sort?: TopicSort): TopicData[] {
 export class TopicStore {
   private db: Database.Database;
 
-  constructor(dbPath: string) {
+  constructor(dbPath: string, private readonly onChange: () => void = () => {}) {
     this.db = new Database(dbPath);
     this.db.pragma("journal_mode = WAL");
     this.db.exec(CREATE_TABLE);
@@ -107,7 +107,7 @@ export class TopicStore {
       INSERT OR IGNORE INTO topics (topicUrl, title, postImage, starring, productionDate, duration, size, torrentUrl, sourceForum, hidden, tags, aiRating, comments)
       VALUES (@topicUrl, @title, @postImage, @starring, @productionDate, @duration, @size, @torrentUrl, @sourceForum, @hidden, @tags, @aiRating, @comments)
     `);
-    return stmt.run({ ...topic, tags: tagsJson, aiRating: topic.aiRating ?? null, comments: topic.comments ?? null }).changes > 0;
+    return this.changed(stmt.run({ ...topic, tags: tagsJson, aiRating: topic.aiRating ?? null, comments: topic.comments ?? null }).changes) > 0;
   }
 
   exists(topicUrl: string): boolean {
@@ -128,21 +128,21 @@ export class TopicStore {
   }
 
   clearAll(): number {
-    return this.db.prepare("DELETE FROM topics").run().changes;
+    return this.changed(this.db.prepare("DELETE FROM topics").run().changes);
   }
 
   clearHidden(): number {
-    return this.db.prepare("DELETE FROM topics WHERE hidden = 1").run().changes;
+    return this.changed(this.db.prepare("DELETE FROM topics WHERE hidden = 1").run().changes);
   }
 
   deleteByUrl(topicUrl: string): boolean {
-    return this.db.prepare("DELETE FROM topics WHERE topicUrl = ?").run(topicUrl).changes > 0;
+    return this.changed(this.db.prepare("DELETE FROM topics WHERE topicUrl = ?").run(topicUrl).changes) > 0;
   }
 
   updateDetails(topicUrl: string, details: { postImage: string | null; starring: string | null; productionDate: string | null; duration: string | null }): boolean {
-    return this.db.prepare(
+    return this.changed(this.db.prepare(
       "UPDATE topics SET postImage = ?, starring = ?, productionDate = ?, duration = ? WHERE topicUrl = ?",
-    ).run(details.postImage, details.starring, details.productionDate, details.duration, topicUrl).changes > 0;
+    ).run(details.postImage, details.starring, details.productionDate, details.duration, topicUrl).changes) > 0;
   }
 
   updateItem(topicUrl: string, fields: Partial<Pick<TopicData, "title" | "postImage" | "starring" | "productionDate" | "duration" | "size" | "comments">>): boolean {
@@ -150,7 +150,7 @@ export class TopicStore {
     if (keys.length === 0) return false;
     const sets = keys.map((key) => `${key} = ?`).join(", ");
     const values = keys.map((key) => (fields as Record<string, unknown>)[key]);
-    return this.db.prepare(`UPDATE topics SET ${sets} WHERE topicUrl = ?`).run(...values, topicUrl).changes > 0;
+    return this.changed(this.db.prepare(`UPDATE topics SET ${sets} WHERE topicUrl = ?`).run(...values, topicUrl).changes) > 0;
   }
 
   updateTags(topicUrl: string, tags: unknown): boolean {
@@ -180,6 +180,12 @@ export class TopicStore {
   getAllTags(): ReturnType<typeof mergeTagLists> {
     const rows = this.db.prepare("SELECT tags FROM topics WHERE tags IS NOT NULL AND tags != ''").all() as { tags: string }[];
     return mergeTagLists(...rows.map((row) => decodeTags(row.tags)));
+  }
+
+  /** Minimal matching projection, excluding hidden Results. */
+  getTitleCastCounts(): { title: string | null; starring: string | null; count: number }[] {
+    return this.db.prepare("SELECT title, starring, COUNT(*) AS count FROM topics WHERE hidden = 0 GROUP BY title, starring")
+      .all() as { title: string | null; starring: string | null; count: number }[];
   }
 
   getAll(sort?: TopicSort): TopicData[] {
@@ -228,12 +234,17 @@ export class TopicStore {
     const existing = this.db.prepare("SELECT hidden FROM topics WHERE topicUrl = ?").get(topicUrl) as { hidden: number } | undefined;
     if (!existing) return 0;
     const hidden = existing.hidden ? 0 : 1;
-    this.db.prepare("UPDATE topics SET hidden = ? WHERE topicUrl = ?").run(hidden, topicUrl);
+    this.changed(this.db.prepare("UPDATE topics SET hidden = ? WHERE topicUrl = ?").run(hidden, topicUrl).changes);
     return hidden;
   }
 
   setHidden(topicUrl: string, hidden: boolean): boolean {
-    return this.db.prepare("UPDATE topics SET hidden = ? WHERE topicUrl = ?").run(hidden ? 1 : 0, topicUrl).changes > 0;
+    return this.changed(this.db.prepare("UPDATE topics SET hidden = ? WHERE topicUrl = ?").run(hidden ? 1 : 0, topicUrl).changes) > 0;
+  }
+
+  private changed(changes: number): number {
+    if (changes > 0) this.onChange();
+    return changes;
   }
 
   close(): void {
@@ -241,6 +252,6 @@ export class TopicStore {
   }
 }
 
-export function createTopicStore(dbPath?: string): TopicStore {
-  return new TopicStore(dbPath ?? path.resolve(process.cwd(), "data.db"));
+export function createTopicStore(dbPath?: string, onChange?: () => void): TopicStore {
+  return new TopicStore(dbPath ?? path.resolve(process.cwd(), "data.db"), onChange);
 }

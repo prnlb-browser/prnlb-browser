@@ -13,6 +13,7 @@ export function getDefaultConfig(): Config {
     downloadedFolder: "",
     downloadedDeletion: "trash",
     actressGrouped: false,
+    actressSort: "name",
     torrentAction: { enabled: false, script: "", refreshAfterSuccess: false },
     screenshotCache: { maxSizeMB: 200 },
     packScreenshotMatching: "html",
@@ -41,6 +42,8 @@ export class ConfigStore {
         downloadedDeletion: parsed.downloadedDeletion === "permanent" ? "permanent" : "trash",
         packScreenshotMatching: parsed.packScreenshotMatching === "ocr" ? "ocr" : "html",
         actressGrouped: parsed.actressGrouped ?? defaultConfig.actressGrouped,
+        actressSort: parsed.actressSort === "favorites" || parsed.actressSort === "downloaded" || parsed.actressSort === "results"
+          ? parsed.actressSort : "name",
         screenshotCache: { ...defaultConfig.screenshotCache, ...parsed.screenshotCache },
         screenTime: { ...defaultConfig.screenTime, ...parsed.screenTime },
         duplicateHiding: { ...defaultConfig.duplicateHiding, ...parsed.duplicateHiding },

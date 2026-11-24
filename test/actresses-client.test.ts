@@ -54,9 +54,9 @@ test("loading actresses restores Grouped from config, defaulting older configs t
   const source = readFileSync("src/actresses/client.js", "utf8");
   for (const saved of [{ actressGrouped: true }, { actressGrouped: false }, {}]) {
     const context = vm.createContext({
-      actressItems: [], actressGroups: [], actressGroupedView: true,
+      actressItems: [], actressGroups: [], actressGroupedView: true, actressSortSelect: {},
       actressGroupedToggle: { checked: true },
-      renderActressTiles: () => {}, populateActressFilterOptions: () => {},
+      renderActressTiles: () => {}, populateActressFilterOptions: () => {}, refreshActressCounts: async () => {},
       fetch: async (url: string) => ({ ok: true, json: async () => url === "/api/config" ? saved : [] }),
       console,
     });
@@ -75,7 +75,7 @@ function setupGroupMove(ok: boolean) {
   let renders = 0;
   const context = vm.createContext({ actressItems: [actress],
     fetch: async (_url: string, options: { body: string }) => { requests.push(JSON.parse(options.body)); return { ok }; },
-    renderActressTiles: () => { renders++; }, t: (value: string) => value,
+    populateActressFilterOptions: () => {}, renderActressTiles: () => { renders++; }, t: (value: string) => value,
     alert: (message: string) => errors.push(message), console: { error() {} },
   });
   const source = readFileSync("src/actresses/client.js", "utf8");
@@ -170,4 +170,69 @@ test("Cancel restores an uploaded picture after Remove image cleared it", async 
   await vm.runInContext("discardActressModalChanges()", context);
   assert.deepEqual(patches, [{ id: 7, imageData: "data:image/png;base64,b3JpZ2luYWw=" }]);
   assert.equal(closed, true);
+});
+
+function setupEntryCounts() {
+  const source = readFileSync("src/actresses/client.js", "utf8");
+  const labels = ["downloaded", "results"].map((kind) => ({ dataset: { id: "7", actressCount: kind }, textContent: "…" }));
+  const requests: { resolve: (value: unknown) => void }[] = [];
+  let listener!: () => void;
+  let scheduled!: () => Promise<void>;
+  const context = vm.createContext({
+    actressContainer: { querySelectorAll: () => labels },
+    reorderActressTiles() {},
+    appDataEvents: { addEventListener: (_: string, callback: () => void) => { listener = callback; } },
+    document: { getElementById: () => ({ classList: { contains: () => true } }) },
+    setTimeout: (callback: () => Promise<void>) => { scheduled = callback; }, clearTimeout() {},
+    fetch: () => new Promise((resolve) => { requests.push({ resolve }); }),
+    console: { error() {} },
+  });
+  vm.runInContext(source.slice(source.indexOf("// The server owns the reusable count cache"),
+    source.indexOf("async function loadActresses()")), context);
+  return { labels, requests, change: () => listener(), scheduled: () => scheduled(),
+    refresh: () => vm.runInContext("refreshActressCounts()", context) as Promise<void> };
+}
+
+test("count labels update without rendering cards, and late responses cannot overwrite newer data", async () => {
+  const state = setupEntryCounts();
+  const first = state.refresh();
+  state.change();
+  const latest = state.scheduled();
+  state.requests[1]!.resolve({ ok: true, json: async () => [{ id: 7, downloaded: 0, results: 123 }] });
+  await latest;
+  state.requests[0]!.resolve({ ok: true, json: async () => [{ id: 7, downloaded: 99, results: 999 }] });
+  await first;
+  assert.deepEqual(state.labels.map((label) => label.textContent), ["0", "123"]);
+  state.change();
+  assert.deepEqual(state.labels.map((label) => label.textContent), ["…", "…"]);
+});
+
+test("count failures show unavailable rather than a misleading zero and allow retry", async () => {
+  const state = setupEntryCounts();
+  const failed = state.refresh();
+  state.requests[0]!.resolve({ ok: false });
+  await failed;
+  assert.deepEqual(state.labels.map((label) => label.textContent), ["—", "—"]);
+  const retried = state.refresh();
+  state.requests[1]!.resolve({ ok: true, json: async () => [{ id: 7, downloaded: 1, results: 2 }] });
+  await retried;
+  assert.deepEqual(state.labels.map((label) => label.textContent), ["1", "2"]);
+});
+
+test("actress card loading completes while the independent count request is pending", async () => {
+  const source = readFileSync("src/actresses/client.js", "utf8");
+  let renders = 0;
+  let countRequests = 0;
+  const context = vm.createContext({
+    actressItems: [], actressGroups: [], actressGroupedToggle: {}, actressSortSelect: {},
+    renderActressTiles: () => { renders++; }, populateActressFilterOptions() {},
+    refreshActressCounts: () => { countRequests++; return new Promise(() => {}); },
+    fetch: async (url: string) => ({ ok: true, json: async () => url === "/api/config" ? {} : [] }),
+    console,
+  });
+  vm.runInContext(source.slice(source.indexOf("async function loadActresses()"),
+    source.indexOf("function actressMatchesSearch(")), context);
+  await vm.runInContext("loadActresses()", context);
+  assert.equal(renders, 1);
+  assert.equal(countRequests, 1);
 });

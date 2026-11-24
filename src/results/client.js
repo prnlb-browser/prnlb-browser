@@ -91,7 +91,19 @@ async function loadForums() {
   } catch {}
 }
 
+// Navigation from an Actress card opens exactly the list represented by its count.
+function showResultsForActress(id) {
+  searchInput.value = "";
+  filterForum.value = "";
+  resultsTagFilter.clear();
+  filterHidden.value = "exclude";
+  filterActress.value = `actress:${id}`;
+  switchToTab("results");
+}
+
+let resultsLoadRequest = 0;
 async function loadResults() {
+  const request = ++resultsLoadRequest;
   try {
     const q = searchInput.value.trim();
     const forum = filterForum.value;
@@ -105,13 +117,16 @@ async function loadResults() {
     const qs = params.toString();
     const url = qs ? `/api/results?${qs}` : "/api/results";
     const res = await fetch(url);
+    if (request !== resultsLoadRequest) return;
     if (!res.ok) {
       resultsContainer.innerHTML = `<div class="empty-state">${esc(t("No results yet. Run a crawl first."))}</div>`;
       resultCount.textContent = "";
       return;
     }
     const data = await res.json();
+    if (request !== resultsLoadRequest) return;
     await loadHiddenSet(data);
+    if (request !== resultsLoadRequest) return;
     const filterMode = filterHidden.value; // "exclude" or "all"
     const actressMode = filterActress.value; // "", "fav", or "actress:<id>"
 

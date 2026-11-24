@@ -77,13 +77,8 @@ function esc(str) {
     .replace(/'/g, "&#39;");
 }
 
-// Strip a trailing "(...)" annotation from a cast name, e.g.
-// "Megan Murkovski (Megan Longoria)" -> "Megan Murkovski". The parenthetical
-// is a human note (an alias/real name) and must not be treated as part of
-// the actress's name for lookup, creation, or filter matching.
-function stripCastAnnotation(text) {
-  return text.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
-}
+// Name normalization and matching are shared with server counts in
+// src/core/actress-matching.ts (compiled into the renderer bundle).
 
 // Render a "Cast" value as clickable actress links, split on commas. Actual
 // click handling (look up or create the actress) is wired up by a single
@@ -107,14 +102,6 @@ function renderCastLinks(castValue) {
 // these are only called from event handlers, well after the whole script
 // (and its `let actressItems = []` + loadActresses() call) has run.
 
-function castHaystack(item) {
-  return ((item.title || "") + " " + stripCastAnnotation(item.starring || "")).toLowerCase();
-}
-
-function actressNamesFor(actress) {
-  return [actress.name, ...(actress.otherNames || [])].filter(Boolean);
-}
-
 // True if any favorited actress (starred in the Actress tab) appears in the
 // item's title/cast text.
 function matchesFavActress(item) {
@@ -122,7 +109,7 @@ function matchesFavActress(item) {
   const favs = items.filter((a) => a.isFavorite);
   if (!favs.length) return false;
   const hay = castHaystack(item);
-  return favs.some((a) => actressNamesFor(a).some((n) => hay.includes(n.toLowerCase())));
+  return favs.some((a) => matchesActressText(hay, actressNamesFor(a)));
 }
 
 // filterValue is the raw <select> value: "" (all), "fav", or "actress:<id>".
@@ -135,30 +122,45 @@ function matchesActressFilter(item, filterValue) {
     const actress = items.find((a) => a.id === id);
     if (!actress) return false;
     const hay = castHaystack(item);
-    return actressNamesFor(actress).some((n) => hay.includes(n.toLowerCase()));
+    return matchesActressText(hay, actressNamesFor(actress));
   }
   return false;
 }
 
-// Fills the Results/Downloaded "filter by actress" selects with one option
-// per known actress (by primary name), keeping the static "All"/"★ Fav"
-// options in place. Called once actressItems is (re)loaded.
+// Preserve special options and the selected actress while rebuilding group
+// membership after loads, moves, renames, deletions, and Grouped setting changes.
 function populateActressFilterOptions() {
   const selects = [document.getElementById("filter-actress"), document.getElementById("downloaded-filter-actress")];
-  const items = typeof actressItems !== "undefined" ? actressItems : [];
+  const items = typeof actressItems !== "undefined" ? [...actressItems] : [];
+  items.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }) || a.id - b.id);
+  const groups = typeof actressGroups !== "undefined" ? actressGroups : [];
+  const grouped = typeof actressGroupedView !== "undefined" && actressGroupedView;
   selects.forEach((select) => {
     if (!select) return;
     const previousValue = select.value;
-    while (select.options.length > 2) select.remove(2);
-    items.forEach((a) => {
-      const opt = document.createElement("option");
-      opt.value = `actress:${a.id}`;
-      opt.textContent = a.name;
-      select.appendChild(opt);
-    });
-    if (Array.from(select.options).some((o) => o.value === previousValue)) {
-      select.value = previousValue;
+    select.replaceChildren(...Array.from(select.options).slice(0, 2));
+    const appendOption = (parent, actress) => {
+      const option = document.createElement("option");
+      option.value = `actress:${actress.id}`;
+      option.textContent = actress.name;
+      parent.appendChild(option);
+    };
+    if (grouped) {
+      const assigned = new Set();
+      groups.forEach((group) => {
+        const members = items.filter((actress) => actress.groupId === group.id);
+        if (!members.length) return;
+        const optgroup = document.createElement("optgroup");
+        optgroup.label = group.name;
+        members.forEach((actress) => { appendOption(optgroup, actress); assigned.add(actress.id); });
+        select.appendChild(optgroup);
+      });
+      // Retain entries if a group list is temporarily out of date.
+      items.filter((actress) => !assigned.has(actress.id)).forEach((actress) => appendOption(select, actress));
+    } else {
+      items.forEach((actress) => appendOption(select, actress));
     }
+    select.value = Array.from(select.options).some((option) => option.value === previousValue) ? previousValue : "";
   });
 }
 

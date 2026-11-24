@@ -29,6 +29,7 @@ describe("ConfigStore", () => {
       config.downloadedDeletion = "permanent";
       config.packScreenshotMatching = "ocr";
       config.actressGrouped = true;
+      config.actressSort = "results";
       config.downloadedFolder = "/videos";
       store.save(config);
       assert.deepEqual(store.load(), config);
@@ -41,7 +42,7 @@ describe("ConfigStore", () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "prnlb-config-"));
     try {
       const store = new ConfigStore(root);
-      const { downloadedDeletion: _legacyDeletion, packScreenshotMatching: _legacyMatching, screenTime: _legacyScreenTime, torrentAction: _legacyTorrentAction, actressGrouped: _legacyGrouped, ...legacyConfig } = getDefaultConfig();
+      const { downloadedDeletion: _legacyDeletion, packScreenshotMatching: _legacyMatching, screenTime: _legacyScreenTime, torrentAction: _legacyTorrentAction, actressGrouped: _legacyGrouped, actressSort: _legacySort, ...legacyConfig } = getDefaultConfig();
       fs.writeFileSync(
         store.path,
         JSON.stringify({ ...legacyConfig, ai: { enabled: true, provider: "ollama" } }),
@@ -50,6 +51,7 @@ describe("ConfigStore", () => {
       const loaded = store.load();
       assert.equal("ai" in loaded, false);
       assert.equal(loaded.actressGrouped, false);
+      assert.equal(loaded.actressSort, "name");
       assert.equal(loaded.downloadedDeletion, "trash");
       assert.equal(loaded.packScreenshotMatching, "html");
       assert.deepEqual(loaded.screenshotCache, { maxSizeMB: 200 });
@@ -63,4 +65,14 @@ describe("ConfigStore", () => {
     }
   });
 
+});
+
+
+it("falls back to Name when a saved actress sort value is invalid", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "prnlb-config-sort-"));
+  try {
+    const store = new ConfigStore(root);
+    fs.writeFileSync(store.path, JSON.stringify({ ...getDefaultConfig(), actressSort: "invalid" }));
+    assert.equal(store.load().actressSort, "name");
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

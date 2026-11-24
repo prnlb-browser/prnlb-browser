@@ -36,6 +36,11 @@ function actressImagesDir(app: AppContext): string {
 export const handleActressRoutes: RouteHandler = async ({ req, res, url, method, app }) => {
   const store = app.getActressStore();
 
+  if (url.pathname === "/api/actresses/counts" && method === "GET") {
+    json(res, await app.actressCounts.get());
+    return true;
+  }
+
   if (url.pathname === "/api/actresses/groups" && method === "GET") {
     json(res, store.getGroups());
     return true;

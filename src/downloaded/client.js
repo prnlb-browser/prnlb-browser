@@ -363,7 +363,17 @@ async function scanFolder(folderPath, mode, searchTopic = true) {
   }
 }
 
+function showDownloadedForActress(id) {
+  downloadedSearchInput.value = "";
+  downloadedTagFilter.clear();
+  downloadedFilterActress.value = `actress:${id}`;
+  switchToTab("downloaded");
+  void loadDownloadedItems();
+}
+
+let downloadedLoadRequest = 0;
 async function loadDownloadedItems() {
+  const request = ++downloadedLoadRequest;
   try {
     const params = new URLSearchParams();
     const q = downloadedSearchInput ? downloadedSearchInput.value.trim() : "";
@@ -375,8 +385,10 @@ async function loadDownloadedItems() {
     const qs = params.toString();
     const url = qs ? `/api/downloaded?${qs}` : "/api/downloaded";
     const res = await fetch(url);
-    if (!res.ok) return;
-    downloadedItems = await res.json();
+    if (!res.ok || request !== downloadedLoadRequest) return;
+    const items = await res.json();
+    if (request !== downloadedLoadRequest) return;
+    downloadedItems = items;
     renderDownloadedItems();
   } catch (err) {
     console.error("Failed to load downloaded items:", err);

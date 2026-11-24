@@ -436,7 +436,8 @@ textarea { resize: vertical; min-height: 5rem; }
 .usage-chart-date-month::after { content: " "; }
 
 /* Filter toggle select */
-.filter-toggle select {
+.filter-toggle select,
+#actress-sort {
   background: var(--surface);
   border: 1px solid var(--border);
   color: var(--text);
@@ -446,7 +447,8 @@ textarea { resize: vertical; min-height: 5rem; }
   cursor: pointer;
   outline: none;
 }
-.filter-toggle select:focus { border-color: var(--accent); }
+.filter-toggle select:focus,
+#actress-sort:focus { border-color: var(--accent); }
 
 /* --- Forum list --- */
 .forum-entry {
@@ -1406,6 +1408,7 @@ textarea { resize: vertical; min-height: 5rem; }
   right: 4px;
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
   gap: 4px;
   opacity: 0;
   pointer-events: none;
@@ -1541,3 +1544,16 @@ textarea { resize: vertical; min-height: 5rem; }
 .downloaded-folder-strategy::backdrop { background: #000a; }
 .downloaded-folder-strategy .downloaded-folder-name { overflow-wrap: anywhere; font-weight: bold; }
 .downloaded-folder-strategy .modal-footer { flex-wrap: wrap; }
+
+/* Counts share the existing card hover/focus controls without shifting the grid. */
+.actress-tile-count-action { display: flex; align-items: center; gap: 6px; }
+.actress-tile-entry-count {
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-size: 0.95rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}

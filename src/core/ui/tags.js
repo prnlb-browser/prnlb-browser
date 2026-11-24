@@ -190,6 +190,11 @@ function createTagFilterControl({ selectEl, wrapEl, clearBtnEl, onChange }) {
     getActiveFilters() {
       return activeFilters;
     },
+    // Programmatic navigation resets filters before issuing one fresh load.
+    clear() {
+      activeFilters = [];
+      render();
+    },
     replaceFilter(name, replacement) {
       const key = name.toLowerCase();
       activeFilters = [...new Set(activeFilters.flatMap((filter) =>

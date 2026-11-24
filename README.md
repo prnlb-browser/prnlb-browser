@@ -34,7 +34,7 @@
 - **📥 Downloaded Library** — Point at a local folder of downloaded videos; each file is auto‑matched against pornolab search results to pull in title, cast, duration, size, and cover art, with search/sort and tagging to keep the library organized
 - **📦 Packs** — Add a video folder as one library item with a searchable playlist, per-file previews, playback, tags, and filters; match screenshots from topic HTML or local OCR
 - **⚙️ Torrent Actions** — Run a custom local script from Results or Search, track its progress, and optionally refresh the Downloaded library when it finishes
-- **🎭 Actress Catalogue** — Maintain a searchable roster of actresses (with aliases and photos) used to cross‑reference "Cast" across every tab
+- **🎭 Actress Catalogue** — Maintain a searchable roster of actresses (with aliases and photos) used to cross‑reference "Cast" across every tab; sort by name, favourites, or Downloaded/Results counts
 - **❤️ Favorites** — Save and organize your favorite topics and actresses for quick access
 - **📸 Screenshot Tool** — Capture and review topic previews without leaving the app
 - **⏱️ Screen Time** — See active time spent in the app today and a local day-by-day summary for the last 14 days
@@ -65,51 +65,6 @@ npm run electron         # development mode
 npm run dist:full        # build distributable for current platform
 ```
 
-The source is organized by application tab under `src/config`, `src/crawl`,
-`src/results`, `src/search`, `src/downloaded`, and `src/actresses`. Shared
-platform, server, scraping, image, and renderer functionality lives under
-`src/core`.
-`public/app.js` is generated from the feature `client.js` files and the Downloaded playlist module `src/downloaded/pack-client.js` during builds. Pack-file metadata is persisted by the Downloaded store; screenshot preparation lives in `src/downloaded/pack.ts`.
-The build also compiles the shared `src/core/duplicate-hiding.ts` helper for Search.
-
-Duplicate Topics settings apply to Crawl and the current Search results page.
-Search hides matching quality variants as duration details load, and updates when
-duplicate settings are saved.
-
-The embedded MCP server is disabled by default. Enable it in the Config tab and
-copy the displayed local `/mcp` endpoint into an MCP client. It listens only on
-its own loopback HTTP server on the configurable port (3002 by default).
-Port changes save automatically and apply immediately. Screenshot tools return MCP image content scaled
-to a maximum dimension of 600 pixels by default; `every`, `offset`, and `limit`
-can be used to sample large screenshot sets. Downloaded list and detail responses
-include `type` and `kind`, both `file` or `pack`.
-
-Local network sharing is disabled by default. Enable it under **Config → Local
-network sharing** and save, then open a displayed HTTP address on another device
-and sign in with the shown username and access key. Browsers that block cookies
-automatically use a private session URL, valid for up to 12 hours. Treat that URL
-like a password; changing sharing credentials or stopping sharing ends the session.
-Packs have a **Browse files** view with file search, previews, playback, and individual
-downloads. Hidden pack files are omitted. Pack metadata and previews use the saved
-playlist prepared by the desktop app.
-Keep the app running. While an authenticated sharing page is connected or a file
-is being transferred, the desktop app prevents automatic system sleep while
-allowing the screen to turn off. Closing the last page releases this immediately
-when the browser sends its goodbye; lost connections expire after 90 seconds.
-Torrent custom scripts also keep the computer awake until they exit, fail, or finish
-cancelling. Sleep is allowed again once all scripts have stopped and no sharing
-clients or transfers remain. Playback depends on browser format support. Use a trusted local network and do not forward
-the sharing port to the internet.
-
-A credentials-free `config.template.json` is bundled with the app so the
-defaults are present on first launch; the actual `config.json` (with any
-credentials you enter) is created and stored only inside Electron's user
-data directory and is gitignored.
-
-Screen-time data is also stored locally in the Electron user data directory.
-Only time while the app window is active is counted; tracking can be disabled
-from the Config tab, and no usage data is sent anywhere.
-
 ---
 
 ## ❤️ Support
@@ -139,7 +94,7 @@ This is an **unofficial third‑party tool** and is not affiliated with, endorse
 - **📥 Библиотека загрузок** — Сопоставление локальных видео с темами pornolab.net, загрузка метаданных и обложек, поиск, сортировка и теги
 - **📦 Паки** — Добавление папки с видео одной записью: плейлист с поиском, превью, воспроизведением, тегами и фильтрами; подбор скриншотов из HTML темы или с помощью локального OCR
 - **⚙️ Действия с торрентами** — Запуск своего локального скрипта из результатов или поиска, просмотр хода выполнения и обновление библиотеки после завершения по желанию
-- **🎭 Каталог актрис** — Поиск по актрисам, псевдонимам и фотографиям с сопоставлением имён в поле «Состав» на всех вкладках
+- **🎭 Каталог актрис** — Поиск по актрисам, псевдонимам и фотографиям с сопоставлением имён в поле «Состав» на всех вкладках; сортировка по имени, избранному и количеству загрузок или результатов
 - **❤️ Избранное** — Быстрый доступ к любимым темам и актрисам
 - **📸 Скриншоты** — Создание и просмотр превью тем прямо в приложении
 - **⏱️ Экранное время** — Активное время в приложении за сегодня и локальная статистика за последние 14 дней

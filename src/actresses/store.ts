@@ -71,7 +71,7 @@ export class ActressStore {
   private db: Database.Database;
   private defaultGroupId: number;
 
-  constructor(dbPath: string) {
+  constructor(dbPath: string, private readonly onChange: () => void = () => {}) {
     this.db = new Database(dbPath);
     this.db.pragma("journal_mode = WAL");
     this.db.exec(CREATE_GROUPS_TABLE);
@@ -180,6 +180,7 @@ export class ActressStore {
       isFavorite: item.isFavorite ? 1 : 0,
       groupId,
     });
+    this.onChange();
     return this.getById(Number(result.lastInsertRowid))!;
   }
 
@@ -216,7 +217,9 @@ export class ActressStore {
     }
     if (sets.length === 0) return false;
     values.push(id);
-    return this.db.prepare(`UPDATE actresses SET ${sets.join(", ")} WHERE id = ?`).run(...values).changes > 0;
+    const changes = this.db.prepare(`UPDATE actresses SET ${sets.join(", ")} WHERE id = ?`).run(...values).changes;
+    if (changes > 0 && ("name" in fields || "otherNames" in fields)) this.onChange();
+    return changes > 0;
   }
 
   // Flips isFavorite and returns the new value, or undefined if no such actress.
@@ -229,7 +232,12 @@ export class ActressStore {
   }
 
   deleteById(id: number): boolean {
-    return this.db.prepare("DELETE FROM actresses WHERE id = ?").run(id).changes > 0;
+    return this.changed(this.db.prepare("DELETE FROM actresses WHERE id = ?").run(id).changes) > 0;
+  }
+
+  private changed(changes: number): number {
+    if (changes > 0) this.onChange();
+    return changes;
   }
 
   close(): void {
@@ -237,6 +245,6 @@ export class ActressStore {
   }
 }
 
-export function createActressStore(dbPath?: string): ActressStore {
-  return new ActressStore(dbPath ?? path.resolve(process.cwd(), "data.db"));
+export function createActressStore(dbPath?: string, onChange?: () => void): ActressStore {
+  return new ActressStore(dbPath ?? path.resolve(process.cwd(), "data.db"), onChange);
 }

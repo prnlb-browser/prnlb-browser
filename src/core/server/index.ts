@@ -1,3 +1,4 @@
+import { handleDataEventRoutes } from "./events.js";
 import * as http from "node:http";
 import * as path from "node:path";
 import { handleConfigRoutes } from "../../config/routes.js";
@@ -12,6 +13,7 @@ import { json, serveStatic } from "./http.js";
 import type { RouteHandler } from "./router.js";
 
 const featureRoutes: RouteHandler[] = [
+  handleDataEventRoutes,
   handleConfigRoutes,
   handleCrawlRoutes,
   handleResultsRoutes,

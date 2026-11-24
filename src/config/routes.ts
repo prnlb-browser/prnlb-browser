@@ -77,6 +77,11 @@ export const handleConfigRoutes: RouteHandler = async ({ req, res, url, method, 
       return true;
     }
     config.packScreenshotMatching ??= "html";
+    if (config.actressSort !== undefined && !["name", "favorites", "downloaded", "results"].includes(config.actressSort)) {
+      json(res, { error: "Choose Name, Favourites first, Downloaded count, or Results count for actress sorting" }, 400);
+      return true;
+    }
+    config.actressSort ??= app.loadConfig().actressSort ?? "name";
     if (config.downloadedDeletion !== undefined && config.downloadedDeletion !== "trash" && config.downloadedDeletion !== "permanent") {
       json(res, { error: "Choose Trash / Recycle Bin or permanent deletion" }, 400);
       return true;

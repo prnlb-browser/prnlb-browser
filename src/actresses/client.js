@@ -4,6 +4,7 @@ const actressContainer = document.getElementById("actress-container");
 const actressCountEl = document.getElementById("actress-count");
 const actressSearchInput = document.getElementById("actress-search-input");
 const btnNewActress = document.getElementById("btn-new-actress");
+const actressSortSelect = document.getElementById("actress-sort");
 const actressGroupedToggle = document.getElementById("actress-grouped-toggle");
 const btnNewActressGroup = document.getElementById("btn-new-actress-group");
 const actressGroupModal = document.getElementById("actress-group-modal");
@@ -17,6 +18,7 @@ const actressGroupSaveBtn = document.getElementById("actress-group-save");
 let actressItems = []; // cached list of all actresses
 let actressGroups = [];
 let actressGroupedView = false;
+let actressSortMode = "name";
 let draggedActressId = null;
 let suppressNextActressClick = false;
 let actressGroupModalId = null;
@@ -35,6 +37,80 @@ function buildActressImageSrc(cachedFileName, id) {
   return bust ? `${src}?t=${bust}` : src;
 }
 
+function compareActressCards(a, b) {
+  let difference = 0;
+  if (actressSortMode === "favorites") {
+    difference = Number(!!b.isFavorite) - Number(!!a.isFavorite);
+  } else if (actressSortMode === "downloaded" || actressSortMode === "results") {
+    difference = (actressEntryCounts.get(b.id)?.[actressSortMode] ?? 0)
+      - (actressEntryCounts.get(a.id)?.[actressSortMode] ?? 0);
+  }
+  return difference || a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }) || a.id - b.id;
+}
+
+// Counts arrive after rendering. Move existing cards rather than replacing them,
+// preserving images, handlers, and keyboard focus while updating count order.
+function reorderActressTiles() {
+  if (actressSortMode !== "downloaded" && actressSortMode !== "results") return;
+  const grids = actressContainer.matches(".actress-grid")
+    ? [actressContainer] : Array.from(actressContainer.querySelectorAll(".actress-grid"));
+  const order = new Map([...actressItems].sort(compareActressCards).map((item, index) => [item.id, index]));
+  const focused = document.activeElement;
+  const restoreFocus = actressContainer.contains(focused);
+  grids.forEach((grid) => {
+    const tiles = Array.from(grid.querySelectorAll(".actress-tile"));
+    const sorted = [...tiles].sort((a, b) => order.get(Number(a.dataset.id)) - order.get(Number(b.dataset.id)));
+    if (sorted.some((tile, index) => tile !== tiles[index])) sorted.forEach((tile) => grid.appendChild(tile));
+  });
+  if (restoreFocus && document.activeElement !== focused) focused.focus({ preventScroll: true });
+}
+
+// The server owns the reusable count cache. This map is only the last rendered
+// snapshot; every tab load revalidates it asynchronously with the server.
+let actressEntryCounts = new Map();
+let actressCountsRequest = 0;
+let actressCountsRefreshTimer;
+
+function updateActressCountLabels() {
+  actressContainer.querySelectorAll("[data-actress-count]").forEach((label) => {
+    const counts = actressEntryCounts.get(Number(label.dataset.id));
+    label.textContent = counts ? String(counts[label.dataset.actressCount]) : "…";
+  });
+}
+
+async function refreshActressCounts() {
+  const request = ++actressCountsRequest;
+  try {
+    const response = await fetch("/api/actresses/counts");
+    if (!response.ok) throw new Error("Failed to load actress counts");
+    const counts = await response.json();
+    if (request !== actressCountsRequest) return;
+    actressEntryCounts = new Map(counts.map((item) => [item.id, item]));
+    updateActressCountLabels();
+    reorderActressTiles();
+  } catch (error) {
+    if (request !== actressCountsRequest) return;
+    actressEntryCounts.clear();
+    actressContainer.querySelectorAll("[data-actress-count]").forEach((label) => {
+      label.textContent = "—";
+    });
+    console.error("Failed to load actress counts:", error);
+  }
+}
+
+appDataEvents.addEventListener("change", () => {
+  // Reject a response started before this change, even during the debounce.
+  ++actressCountsRequest;
+  if (actressEntryCounts.size > 0) {
+    actressEntryCounts.clear();
+    updateActressCountLabels();
+  }
+  clearTimeout(actressCountsRefreshTimer);
+  if (document.getElementById("tab-actress").classList.contains("active")) {
+    actressCountsRefreshTimer = setTimeout(refreshActressCounts, 150);
+  }
+});
+
 async function loadActresses() {
   try {
     const [actressRes, groupRes, configRes] = await Promise.all([
@@ -43,10 +119,14 @@ async function loadActresses() {
     if (!actressRes.ok || !groupRes.ok || !configRes.ok) return;
     actressItems = await actressRes.json();
     actressGroups = await groupRes.json();
-    actressGroupedView = (await configRes.json()).actressGrouped ?? false;
+    const viewConfig = await configRes.json();
+    actressGroupedView = viewConfig.actressGrouped ?? false;
+    actressSortMode = viewConfig.actressSort ?? "name";
+    actressSortSelect.value = actressSortMode;
     actressGroupedToggle.checked = actressGroupedView;
     renderActressTiles();
     populateActressFilterOptions();
+    void refreshActressCounts();
   } catch (err) {
     console.error("Failed to load actresses:", err);
   }
@@ -59,6 +139,7 @@ function actressMatchesSearch(actress) {
 
 function renderActressCard(a) {
   const src = buildActressImageSrc(a.cachedImage, a.id);
+  const counts = actressEntryCounts.get(a.id);
   return `
       <div class="actress-tile" data-id="${a.id}" tabindex="0" draggable="${actressGroupedView}">
         <div class="actress-tile-thumb-wrap">
@@ -67,8 +148,14 @@ function renderActressCard(a) {
             : `<div class="actress-tile-placeholder">🎭</div>`}
           <button class="actress-tile-fav${a.isFavorite ? " actress-tile-fav--active" : ""}" data-action="toggle-favorite" data-id="${a.id}" title="${a.isFavorite ? t("Remove from favorites") : t("Add to favorites")}" type="button">${a.isFavorite ? "★" : "☆"}</button>
           <div class="actress-tile-quick-actions">
-            <button class="actress-tile-quick-action" data-action="open-downloaded" data-id="${a.id}" title="${t("Open in Downloaded")}" type="button">📥</button>
-            <button class="actress-tile-quick-action" data-action="open-results" data-id="${a.id}" title="${t("Open in Results")}" type="button">📊</button>
+            <div class="actress-tile-count-action">
+              <span class="actress-tile-entry-count" data-actress-count="downloaded" data-id="${a.id}" title="${t("Downloaded entries")}">${counts ? counts.downloaded : "…"}</span>
+              <button class="actress-tile-quick-action" data-action="open-downloaded" data-id="${a.id}" title="${t("Open in Downloaded")}" type="button">📥</button>
+            </div>
+            <div class="actress-tile-count-action">
+              <span class="actress-tile-entry-count" data-actress-count="results" data-id="${a.id}" title="${t("Results entries")}">${counts ? counts.results : "…"}</span>
+              <button class="actress-tile-quick-action" data-action="open-results" data-id="${a.id}" title="${t("Open in Results")}" type="button">📊</button>
+            </div>
             <button class="actress-tile-quick-action" data-action="run-search" data-id="${a.id}" title="${t("Search forums")}" type="button">🔍</button>
           </div>
         </div>
@@ -78,7 +165,7 @@ function renderActressCard(a) {
 
 function renderActressTiles() {
   closeActressContextMenu();
-  const visible = actressItems.filter(actressMatchesSearch);
+  const visible = actressItems.filter(actressMatchesSearch).sort(compareActressCards);
 
   actressCountEl.textContent = visible.length ? t("{count} actress(es)", { count: visible.length }) : "";
 
@@ -219,6 +306,7 @@ async function moveActressToGroup(id, groupId) {
     if (!res.ok) throw new Error("Failed to move actress");
     actress.groupId = groupId;
     renderActressTiles();
+    populateActressFilterOptions();
   } catch (err) {
     console.error("Failed to move actress:", err);
     alert(t("Failed to move actress"));
@@ -375,11 +463,30 @@ actressGroupNameInput.addEventListener("keydown", (e) => {
     saveActressGroup();
   }
 });
+actressSortSelect.addEventListener("change", async () => {
+  const previous = actressSortMode;
+  actressSortMode = actressSortSelect.value;
+  actressSortSelect.disabled = true;
+  renderActressTiles();
+  try {
+    await saveConfigPatch({ actressSort: actressSortMode });
+    if (config) config.actressSort = actressSortMode;
+  } catch (error) {
+    actressSortMode = previous;
+    actressSortSelect.value = previous;
+    renderActressTiles();
+    alert(error.message);
+  } finally {
+    actressSortSelect.disabled = false;
+  }
+});
+
 actressGroupedToggle.addEventListener("change", async () => {
   const previous = actressGroupedView;
   actressGroupedView = actressGroupedToggle.checked;
   actressGroupedToggle.disabled = true;
   renderActressTiles();
+  populateActressFilterOptions();
   try {
     await saveConfigPatch({ actressGrouped: actressGroupedView });
     if (config) config.actressGrouped = actressGroupedView;
@@ -387,6 +494,7 @@ actressGroupedToggle.addEventListener("change", async () => {
     actressGroupedView = previous;
     actressGroupedToggle.checked = previous;
     renderActressTiles();
+    populateActressFilterOptions();
     alert(err.message);
   } finally {
     actressGroupedToggle.disabled = false;
@@ -1011,16 +1119,11 @@ actressLookupButtons.forEach(({ el, provider, label }) => {
 // for this actress. ---
 
 function openActressInDownloaded(actress) {
-  if (downloadedFilterActress) {
-    downloadedFilterActress.value = `actress:${actress.id}`;
-    if (downloadedItems.length) renderDownloadedItems();
-  }
-  switchToTab("downloaded");
+  showDownloadedForActress(actress.id);
 }
 
 function openActressInResults(actress) {
-  if (filterActress) filterActress.value = `actress:${actress.id}`;
-  switchToTab("results");
+  showResultsForActress(actress.id);
 }
 
 function searchForActress(actress) {

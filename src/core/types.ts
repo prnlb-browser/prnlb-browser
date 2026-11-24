@@ -10,6 +10,7 @@ export interface Config {
   downloadedFolder?: string;
   downloadedDeletion?: "trash" | "permanent";
   actressGrouped?: boolean;
+  actressSort?: "name" | "favorites" | "downloaded" | "results";
   torrentAction?: { enabled: boolean; script: string; refreshAfterSuccess: boolean };
   // Shared on-disk cache for topic screenshots shown in the "Screens"
   // preview carousel. When a write would push the cache over this limit,

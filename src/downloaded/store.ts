@@ -27,7 +27,7 @@ const CREATE_DOWNLOADED_TABLE = `
 export class DownloadedStore {
   private db: Database.Database;
 
-  constructor(dbPath: string) {
+  constructor(dbPath: string, private readonly onChange: () => void = () => {}) {
     this.db = new Database(dbPath);
     this.db.pragma("journal_mode = WAL");
     this.db.exec(CREATE_DOWNLOADED_TABLE);
@@ -68,11 +68,17 @@ export class DownloadedStore {
   }
 
   clearAll(): number {
-    return this.db.prepare("DELETE FROM downloaded").run().changes;
+    return this.changed(this.db.prepare("DELETE FROM downloaded").run().changes);
   }
 
   clearStandaloneItems(): number {
-    return this.db.prepare("DELETE FROM downloaded WHERE kind != 'pack'").run().changes;
+    return this.changed(this.db.prepare("DELETE FROM downloaded WHERE kind != 'pack'").run().changes);
+  }
+
+  /** Minimal matching projection, grouped to avoid repeated matching. */
+  getTitleCastCounts(): { title: string | null; starring: string | null; count: number }[] {
+    return this.db.prepare("SELECT title, starring, COUNT(*) AS count FROM downloaded GROUP BY title, starring")
+      .all() as { title: string | null; starring: string | null; count: number }[];
   }
 
   getAll(): DownloadedItem[] {
@@ -90,7 +96,7 @@ export class DownloadedStore {
       VALUES
         (@fileName, @filePath, @title, @topicUrl, @postImage, @cachedImage, @starring, @productionDate, @duration, @size, @tags, @comments, @kind)
     `);
-    return stmt.run({ ...item, kind: item.kind ?? "file", tags: tagsJson, comments: item.comments ?? null }).changes > 0;
+    return this.changed(stmt.run({ ...item, kind: item.kind ?? "file", tags: tagsJson, comments: item.comments ?? null }).changes) > 0;
   }
 
   exists(filePath: string): boolean {
@@ -108,12 +114,12 @@ export class DownloadedStore {
     duration: string | null,
     size: string | null,
   ): boolean {
-    return this.db.prepare(
+    return this.changed(this.db.prepare(
       `UPDATE downloaded
        SET title = ?, topicUrl = ?, postImage = ?, cachedImage = ?,
            starring = ?, productionDate = ?, duration = ?, size = ?
        WHERE id = ?`,
-    ).run(title, topicUrl, postImage, cachedImage, starring, productionDate, duration, size, id).changes > 0;
+    ).run(title, topicUrl, postImage, cachedImage, starring, productionDate, duration, size, id).changes) > 0;
   }
 
   updateItem(
@@ -145,7 +151,7 @@ export class DownloadedStore {
     }
     if (sets.length === 0) return false;
     values.push(id);
-    return this.db.prepare(`UPDATE downloaded SET ${sets.join(", ")} WHERE id = ?`).run(...values).changes > 0;
+    return this.changed(this.db.prepare(`UPDATE downloaded SET ${sets.join(", ")} WHERE id = ?`).run(...values).changes) > 0;
   }
 
   updateTags(id: number, tags: unknown): boolean {
@@ -195,7 +201,7 @@ export class DownloadedStore {
   }
 
   deleteById(id: number): boolean {
-    return this.db.prepare("DELETE FROM downloaded WHERE id = ?").run(id).changes > 0;
+    return this.changed(this.db.prepare("DELETE FROM downloaded WHERE id = ?").run(id).changes) > 0;
   }
 
   getPackFiles(packId: number): PackFile[] {
@@ -232,11 +238,16 @@ export class DownloadedStore {
     this.db.prepare("DELETE FROM downloaded_pack_files WHERE id = ?").run(id);
   }
 
+  private changed(changes: number): number {
+    if (changes > 0) this.onChange();
+    return changes;
+  }
+
   close(): void {
     this.db.close();
   }
 }
 
-export function createDownloadedStore(dbPath?: string): DownloadedStore {
-  return new DownloadedStore(dbPath ?? path.resolve(process.cwd(), "data.db"));
+export function createDownloadedStore(dbPath?: string, onChange?: () => void): DownloadedStore {
+  return new DownloadedStore(dbPath ?? path.resolve(process.cwd(), "data.db"), onChange);
 }

@@ -430,6 +430,12 @@
       <div class="card">
         <div class="actions">
           <input type="text" id="actress-search-input" placeholder="Search actress..." style="flex: 1; max-width: 400px" />
+          <select id="actress-sort" aria-label="Sort actresses" title="Sort actresses">
+            <option value="name">Name</option>
+            <option value="favorites">Favourites first</option>
+            <option value="downloaded">Downloaded count</option>
+            <option value="results">Results count</option>
+          </select>
           <label class="actress-group-toggle"><input type="checkbox" id="actress-grouped-toggle" /> Grouped</label>
           <button id="btn-new-actress-group" class="btn btn-secondary" type="button">➕ New group</button>
           <button id="btn-new-actress" class="btn btn-primary">➕ New actress</button>
