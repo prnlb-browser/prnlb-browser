@@ -61,6 +61,25 @@ export const handleResultsRoutes: RouteHandler = async ({ req, res, url, method,
     return true;
   }
 
+  if (url.pathname === "/api/results/rating" && method === "PATCH") {
+    const body = await readJson<{ topicUrl?: unknown; rate?: unknown }>(req);
+    const { topicUrl, rate } = body;
+    if (typeof topicUrl !== "string" || !topicUrl.trim()) {
+      json(res, { error: "topicUrl is required" }, 400);
+      return true;
+    }
+    if (rate !== null && (typeof rate !== "number" || !Number.isFinite(rate) || rate < 0 || rate > 100)) {
+      json(res, { error: "Rating must be a number from 0 to 100 or null" }, 400);
+      return true;
+    }
+    if (!store.setRating(topicUrl, rate)) {
+      json(res, { error: "Topic not found" }, 404);
+      return true;
+    }
+    json(res, { rate });
+    return true;
+  }
+
   if (url.pathname === "/api/results/tags" && method === "PATCH") {
     const body = await readJson<{ topicUrl: string; tags: unknown }>(req);
     const { topicUrl } = body;

@@ -6,6 +6,7 @@ const btnAddPack = document.getElementById("btn-add-pack");
 const btnAddFile = document.getElementById("btn-add-file");
 const btnCancelDownloadedScan = document.getElementById("btn-cancel-downloaded-scan");
 const btnRefresh = document.getElementById("btn-refresh");
+const btnPlayRandom = document.getElementById("btn-play-random");
 const downloadedStatus = document.getElementById("downloaded-status");
 const downloadedProgress = document.getElementById("downloaded-progress");
 const downloadedProgressBar = document.getElementById("downloaded-progress-bar");
@@ -421,13 +422,16 @@ function formatDownloadedListSize(bytes) {
   return `${unit === 0 ? value : value.toFixed(2)} ${units[unit]}`;
 }
 
+function getVisibleDownloadedItems() {
+  // Search and tags are filtered by the server; actress filtering is local.
+  const mode = downloadedFilterActress ? downloadedFilterActress.value : "";
+  return mode ? downloadedItems.filter((item) => matchesActressFilter(item, mode)) : downloadedItems;
+}
+
 function renderDownloadedItems() {
-  // Apply client-side actress filter (server handles search + sort).
   const actressMode = downloadedFilterActress ? downloadedFilterActress.value : "";
-  let visible = downloadedItems;
-  if (actressMode) {
-    visible = visible.filter((item) => matchesActressFilter(item, actressMode));
-  }
+  const visible = getVisibleDownloadedItems();
+  btnPlayRandom.disabled = visible.length === 0;
   const activeTagFilters = downloadedTagFilter.getActiveFilters();
   const tagFiltered = activeTagFilters.length > 0;
   const totalLabel = downloadedItems.length === visible.length
@@ -520,7 +524,7 @@ function renderDownloadedItems() {
             <button class="btn btn-small btn-tag-add" data-action="add-tag" title="Add or assign tag">+ Add tag</button>
           </div>
         </div>
-        <div class="rate-badge" title="Rate">${item.aiRating == null ? "–" : `${Math.round(item.aiRating)}%`}</div>
+        <button type="button" class="rate-badge" data-action="rate" data-rating="${item.aiRating ?? ""}" title="Edit rating" aria-label="${esc(t("Edit rating"))}">${item.aiRating == null ? "–" : `${Math.round(item.aiRating)}%`}</button>
       </div>`;
     })
     .join("");
@@ -1256,3 +1260,31 @@ async function loadDownloadedSharing(save = false) {
 document.getElementById("sharing-save").addEventListener("click", () => loadDownloadedSharing(true));
 document.getElementById("sharing-refresh").addEventListener("click", () => loadDownloadedSharing());
 loadDownloadedSharing();
+
+downloadedContainer.addEventListener("click", (event) => {
+  const badge = event.target.closest('[data-action="rate"]');
+  if (!badge) return;
+  const card = badge.closest(".result-card");
+  openRatingEditor(badge, "/api/downloaded/rating", { id: Number(card.dataset.id) }, loadDownloadedItems);
+});
+
+async function playRandomDownloadedItem() {
+  const items = getVisibleDownloadedItems();
+  if (!items.length || btnPlayRandom.disabled) return;
+  btnPlayRandom.disabled = true;
+  try {
+    const item = items[Math.floor(Math.random() * items.length)];
+    const filePath = item.kind === "pack" ? await randomDownloadedPackPath(item) : item.filePath;
+    if (isElectron() && window.electronAPI.openPath) {
+      const error = await window.electronAPI.openPath(filePath);
+      if (error) throw new Error(error);
+    } else {
+      window.open(`file://${filePath}`, "_blank");
+    }
+  } catch (error) {
+    showStatus(downloadedStatus, t("Unable to play random video") + ": " + t(error.message), true);
+  } finally {
+    btnPlayRandom.disabled = getVisibleDownloadedItems().length === 0;
+  }
+}
+btnPlayRandom.addEventListener("click", playRandomDownloadedItem);

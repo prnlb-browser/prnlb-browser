@@ -192,7 +192,7 @@ async function loadResults() {
             <button class="btn btn-small btn-tag-add" data-action="add-tag" title="Add or assign tag">+ Add tag</button>
           </div>
         </div>
-        <div class="rate-badge" title="Rate">${topic.aiRating == null ? "–" : `${Math.round(topic.aiRating)}%`}</div>
+        <button type="button" class="rate-badge" data-action="rate" data-rating="${topic.aiRating ?? ""}" title="Edit rating" aria-label="${esc(t("Edit rating"))}">${topic.aiRating == null ? "–" : `${Math.round(topic.aiRating)}%`}</button>
       </div>`;
         },
       )
@@ -593,3 +593,10 @@ async function deleteTopicFromDb(topicUrl, card) {
     alert(t("Failed to delete: {message}", { message: err.message }));
   }
 }
+
+resultsContainer.addEventListener("click", (event) => {
+  const badge = event.target.closest('[data-action="rate"]');
+  if (!badge) return;
+  const card = badge.closest(".result-card");
+  openRatingEditor(badge, "/api/results/rating", { topicUrl: card.dataset.url }, loadResults);
+});

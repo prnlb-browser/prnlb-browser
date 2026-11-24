@@ -270,3 +270,13 @@ packDialog.addEventListener("cancel", (event) => {
   if (!document.getElementById("add-tag-modal").hidden) { event.preventDefault(); TagModal.close(); }
 });
 packDialog.addEventListener("close", () => { downloadedPackController?.abort(); packImageHover.hidePopover(); TagModal.close(); });
+
+// Random library playback selects a video inside a pack, excluding hidden files.
+async function randomDownloadedPackPath(item) {
+  const response = await fetch(`/api/downloaded/pack-files?id=${item.id}`);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Unable to load pack files");
+  const files = data.files.filter((file) => !file.hidden);
+  if (!files.length) throw new Error("No visible videos in this pack");
+  return files[Math.floor(Math.random() * files.length)].filePath;
+}

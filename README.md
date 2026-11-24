@@ -35,6 +35,8 @@
 - **📦 Packs** — Add a video folder as one library item with a searchable playlist, per-file previews, playback, tags, and filters; match screenshots from topic HTML or local OCR
 - **⚙️ Torrent Actions** — Run a custom local script from Results or Search, track its progress, and optionally refresh the Downloaded library when it finishes
 - **🎭 Actress Catalogue** — Maintain a searchable roster of actresses (with aliases and photos) used to cross‑reference "Cast" across every tab; sort by name, favourites, or Downloaded/Results counts
+- **🔀 Play random** — Play a random video from the filtered Downloaded list, including visible videos inside packs.
+- **Ratings** — Click the rating label in Results or Downloaded to set a value from 0 to 100; leave it blank to clear it. UI and MCP use the same saved rating.
 - **❤️ Favorites** — Save and organize your favorite topics and actresses for quick access
 - **📸 Screenshot Tool** — Capture and review topic previews without leaving the app
 - **⏱️ Screen Time** — See active time spent in the app today and a local day-by-day summary for the last 14 days
@@ -95,6 +97,8 @@ This is an **unofficial third‑party tool** and is not affiliated with, endorse
 - **📦 Паки** — Добавление папки с видео одной записью: плейлист с поиском, превью, воспроизведением, тегами и фильтрами; подбор скриншотов из HTML темы или с помощью локального OCR
 - **⚙️ Действия с торрентами** — Запуск своего локального скрипта из результатов или поиска, просмотр хода выполнения и обновление библиотеки после завершения по желанию
 - **🎭 Каталог актрис** — Поиск по актрисам, псевдонимам и фотографиям с сопоставлением имён в поле «Состав» на всех вкладках; сортировка по имени, избранному и количеству загрузок или результатов
+- **🔀 Случайное видео** — Воспроизведение случайного видео из отфильтрованного списка загрузок, включая видимые видео внутри паков.
+- **Оценки** — Нажмите на оценку в результатах или загрузках, чтобы задать значение от 0 до 100; оставьте поле пустым, чтобы удалить оценку. Интерфейс и MCP используют одну сохранённую оценку.
 - **❤️ Избранное** — Быстрый доступ к любимым темам и актрисам
 - **📸 Скриншоты** — Создание и просмотр превью тем прямо в приложении
 - **⏱️ Экранное время** — Активное время в приложении за сегодня и локальная статистика за последние 14 дней

@@ -17,6 +17,7 @@ const sources = [
   "src/core/actress-matching.ts",
   "src/core/ui/helpers.js",
   "src/core/ui/tags.js",
+  "src/core/ui/rating.js",
   "src/core/duplicate-hiding.ts",
   "src/search/client.js",
   "src/core/ui/init.js",

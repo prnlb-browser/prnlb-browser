@@ -137,6 +137,25 @@ export const handleDownloadedRoutes: RouteHandler = async ({ req, res, url, meth
     return true;
   }
 
+  if (url.pathname === "/api/downloaded/rating" && method === "PATCH") {
+    const body = await readJson<{ id?: unknown; rate?: unknown }>(req);
+    const { id, rate } = body;
+    if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) {
+      json(res, { error: "id is required" }, 400);
+      return true;
+    }
+    if (rate !== null && (typeof rate !== "number" || !Number.isFinite(rate) || rate < 0 || rate > 100)) {
+      json(res, { error: "Rating must be a number from 0 to 100 or null" }, 400);
+      return true;
+    }
+    if (!store.setRating(id, rate)) {
+      json(res, { error: "Item not found" }, 404);
+      return true;
+    }
+    json(res, { rate });
+    return true;
+  }
+
   if (url.pathname === "/api/downloaded/tags" && method === "PATCH") {
     const body = await readJson<{
       id: number;

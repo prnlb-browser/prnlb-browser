@@ -718,7 +718,7 @@ textarea { resize: vertical; min-height: 5rem; }
   font-weight: 600;
   color: var(--accent);
   z-index: 5;
-  cursor: default;
+  cursor: pointer;
   line-height: 1.4;
 }
 
@@ -1557,3 +1557,12 @@ textarea { resize: vertical; min-height: 5rem; }
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
 }
+
+.rate-badge:hover, .rate-badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rating-dialog { margin: auto; width: min(400px, 92vw); padding: 0; border: 0; background: transparent; color: var(--text); }
+.rating-dialog::backdrop { background: #000a; }
+.rating-dialog .modal-content { width: 100%; }
+.rating-dialog input { width: 100%; margin-top: 0.5rem; }
+.rating-dialog .rating-error { color: var(--danger-text); }
+
+#btn-play-random { margin-inline-start: 1.5rem; white-space: nowrap; }

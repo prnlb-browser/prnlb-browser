@@ -6,7 +6,7 @@ import vm from "node:vm";
 function fixture(items: object[]) {
   const source = readFileSync("src/downloaded/client.js", "utf8");
   const context = vm.createContext({
-    downloadedItems: items,
+    downloadedItems: items, btnPlayRandom: { disabled: true },
     downloadedCount: { textContent: "" }, downloadedContainer: { innerHTML: "" },
     downloadedFilterActress: { value: "" }, actressItems: [],
     downloadedTagFilter: { getActiveFilters: () => [] },
