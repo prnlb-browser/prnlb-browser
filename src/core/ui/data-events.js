@@ -6,6 +6,8 @@ appDataEventSource.onmessage = (message) => {
     const event = JSON.parse(message.data);
     if (event.type === "data-changed" || event.type === "ready") {
       appDataEvents.dispatchEvent(new CustomEvent("change", { detail: event }));
+    } else if (typeof event.phase === "string") {
+      appDataEvents.dispatchEvent(new CustomEvent("crawl-progress", { detail: event }));
     }
   } catch (error) {
     console.error("Invalid application event:", error);

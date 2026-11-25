@@ -11,9 +11,8 @@ function appendLog(text) {
 }
 
 function connectSSE() {
-  const es = new EventSource("/api/events");
-  es.onmessage = (e) => {
-    const p = JSON.parse(e.data);
+  appDataEvents.addEventListener("crawl-progress", (event) => {
+    const p = event.detail;
     if (p.phase === "idle") return;
 
     if (p.phase === "detail" && p.total && p.current) {
@@ -35,10 +34,7 @@ function connectSSE() {
     } else {
       appendLog(`${p.phase === "login" ? "🔐" : "📄"} ${p.message}`);
     }
-  };
-  es.onerror = () => {
-    setTimeout(connectSSE, 3000);
-  };
+  });
 }
 
 function setRunning(running) {

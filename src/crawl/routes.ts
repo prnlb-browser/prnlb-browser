@@ -1,5 +1,5 @@
 import type { RouteHandler } from "../core/server/router.js";
-import { json, readJson, startSse } from "../core/server/http.js";
+import { json, readJson } from "../core/server/http.js";
 import { submitCaptchaCode } from "../core/captcha-handler.js";
 import { runCrawl } from "./service.js";
 
@@ -26,17 +26,6 @@ export const handleCrawlRoutes: RouteHandler = async ({ req, res, url, method, a
       lastCrawlCount: app.crawl.lastResults?.length ?? 0,
       dbTotal: app.getTopicStore().count(),
     });
-    return true;
-  }
-
-  if (url.pathname === "/api/events" && method === "GET") {
-    const emit = startSse(res);
-    if (app.crawl.lastProgress) emit(app.crawl.lastProgress);
-    if (!app.crawl.isRunning) emit({ phase: "idle", message: "Ready" });
-
-    const listener = (progress: Parameters<typeof app.emitCrawlProgress>[0]) => emit(progress);
-    app.crawl.listeners.add(listener);
-    req.on("close", () => app.crawl.listeners.delete(listener));
     return true;
   }
 
