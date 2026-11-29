@@ -530,6 +530,28 @@ function renderDownloadedItems() {
     .join("");
 }
 
+async function playDownloadedCard(card) {
+  const filePath = card.dataset.filePath;
+  const item = downloadedItems.find((entry) => entry.filePath === filePath);
+  if (item?.kind === "pack") { await openDownloadedPack(item); return; }
+  if (isElectron() && window.electronAPI.openPath) {
+    await window.electronAPI.openPath(filePath);
+  } else {
+    // Fallback in non-Electron context
+    window.open(`file://${filePath}`, "_blank");
+  }
+}
+
+function downloadedCarouselAction(card) {
+  const item = downloadedItems.find((entry) => entry.filePath === card.dataset.filePath);
+  return {
+    label: () => "▶",
+    title: () => t(item?.kind === "pack" ? "▶ Play list" : "▶ Play"),
+    disabled: () => !card.dataset.filePath,
+    run: () => playDownloadedCard(card),
+  };
+}
+
 // Event delegation for downloaded items
 downloadedContainer.addEventListener("click", async (e) => {
   // Popup menu trigger
@@ -641,15 +663,7 @@ downloadedContainer.addEventListener("click", async (e) => {
   const playBtn = e.target.closest("[data-action='play']");
   if (playBtn) {
     const card = playBtn.closest(".result-card");
-    const filePath = card.dataset.filePath;
-    const item = downloadedItems.find((entry) => entry.filePath === filePath);
-    if (item?.kind === "pack") { await openDownloadedPack(item); return; }
-    if (isElectron() && window.electronAPI.openPath) {
-      await window.electronAPI.openPath(filePath);
-    } else {
-      // Fallback in non-Electron context
-      window.open(`file://${filePath}`, "_blank");
-    }
+    await playDownloadedCard(card);
     return;
   }
 
@@ -659,7 +673,7 @@ downloadedContainer.addEventListener("click", async (e) => {
     const card = screensBtn.closest(".result-card");
     const topicUrl = card.dataset.url;
     if (!topicUrl) return;
-    await openImageCarousel(topicUrl, card.querySelector(".result-title")?.textContent || "Images");
+    await openCardImageCarousel(card, downloadedContainer, downloadedCarouselAction);
     return;
   }
 

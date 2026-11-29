@@ -212,6 +212,27 @@ filterHidden.addEventListener("change", loadResults);
 if (resultsSortBy) resultsSortBy.addEventListener("change", loadResults);
 if (resultsSortDir) resultsSortDir.addEventListener("change", loadResults);
 
+async function toggleResultCardHidden(card) {
+  const topicUrl = card.dataset.url;
+  const btn = card.querySelector("[data-action='toggle-hide']");
+  const nowHidden = await toggleHidden(topicUrl);
+  if (btn) btn.textContent = nowHidden ? t("👁 Show") : t("🙈 Hide");
+
+  // Refresh both hide and show: the preview can restore a card removed from the list.
+  if (filterHidden.value === "exclude") {
+    await loadResults();
+  }
+}
+
+function resultCarouselAction(card) {
+  return {
+    label: () => hiddenSet.has(card.dataset.url) ? "👁" : "🙈",
+    title: () => hiddenSet.has(card.dataset.url) ? t("👁 Show") : t("🙈 Hide"),
+    disabled: () => false,
+    run: () => toggleResultCardHidden(card),
+  };
+}
+
 // Event delegation for hide buttons
 resultsContainer.addEventListener("click", async (e) => {
   const btn = e.target.closest("[data-action='toggle-hide']");
@@ -221,13 +242,7 @@ resultsContainer.addEventListener("click", async (e) => {
   const topicUrl = card.dataset.url;
   if (!topicUrl) return;
 
-  const nowHidden = await toggleHidden(topicUrl);
-  btn.textContent = nowHidden ? t("👁 Show") : t("🙈 Hide");
-
-  // If in "exclude" mode, re-render to remove hidden cards immediately
-  if (filterHidden.value === "exclude" && nowHidden) {
-    loadResults();
-  }
+  await toggleResultCardHidden(card);
 });
 
 // Event delegation for "Screens" button — opens carousel
@@ -237,10 +252,9 @@ resultsContainer.addEventListener("click", async (e) => {
   const card = btn.closest(".result-card");
   if (!card) return;
   const topicUrl = card.dataset.url;
-  const title = card.dataset.title || "Images";
   if (!topicUrl) return;
 
-  await openImageCarousel(topicUrl, title);
+  await openCardImageCarousel(card, resultsContainer, resultCarouselAction);
 });
 
 // Event delegation for "⋯" menu button — toggle popup menu

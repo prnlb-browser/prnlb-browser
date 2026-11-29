@@ -449,6 +449,44 @@ async function loadSearchDetails() {
   await Promise.all(workers);
 }
 
+async function addSearchTopic(topic, addBtn) {
+  if (addBtn.disabled) return;
+  addBtn.disabled = true;
+  try {
+    const res = await fetch("/api/results", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(topic),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (data.inserted) {
+      addBtn.textContent = t("✅ Added");
+      addBtn.disabled = true;
+      addBtn.classList.remove("btn-add");
+      addBtn.classList.add("btn-success");
+    } else {
+      addBtn.textContent = t("⚠️ Exists");
+      addBtn.disabled = true;
+    }
+  } catch (err) {
+    addBtn.disabled = false;
+    throw err;
+  }
+}
+
+function searchCarouselAction(card) {
+  const topic = lastSearchResults[parseInt(card.dataset.idx, 10)];
+  const button = card.querySelector("[data-action='add']");
+  if (!topic || !button) return null;
+  return {
+    label: () => button.disabled ? "✓" : "+",
+    title: () => button.disabled ? button.textContent : t("➕ Add"),
+    disabled: () => button.disabled,
+    run: () => addSearchTopic(topic, button),
+  };
+}
+
 // Add button handler — add search result to DB
 searchResultsContainer.addEventListener("click", async (e) => {
   // Handle "Add" button
@@ -460,21 +498,7 @@ searchResultsContainer.addEventListener("click", async (e) => {
     const topic = lastSearchResults[idx];
     if (!topic) return;
     try {
-      const res = await fetch("/api/results", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(topic),
-      });
-      const data = await res.json();
-      if (data.inserted) {
-        addBtn.textContent = t("✅ Added");
-        addBtn.disabled = true;
-        addBtn.classList.remove("btn-add");
-        addBtn.classList.add("btn-success");
-      } else {
-        addBtn.textContent = t("⚠️ Exists");
-        addBtn.disabled = true;
-      }
+      await addSearchTopic(topic, addBtn);
     } catch (err) {
       showStatus(searchStatus, `Error adding: ${err.message}`, true);
     }
@@ -487,9 +511,8 @@ searchResultsContainer.addEventListener("click", async (e) => {
     const card = screensBtn.closest(".result-card");
     if (!card) return;
     const topicUrl = card.dataset.url;
-    const title = card.dataset.title || "Images";
     if (!topicUrl) return;
-    await openImageCarousel(topicUrl, title);
+    await openCardImageCarousel(card, searchResultsContainer, searchCarouselAction);
     return;
   }
 

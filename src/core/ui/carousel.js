@@ -3,6 +3,7 @@
 let carouselImages = [];
 let carouselIndex = 0;
 let carouselRequestController = null;
+let carouselContext = null;
 
 const modalOverlay = document.getElementById("image-modal");
 const modalTitle = document.getElementById("modal-title");
@@ -11,6 +12,9 @@ const carouselImg = document.getElementById("carousel-image");
 const carouselLoading = document.getElementById("carousel-loading");
 const carouselPrev = document.getElementById("carousel-prev");
 const carouselNext = document.getElementById("carousel-next");
+const carouselItemPrev = document.getElementById("carousel-item-prev");
+const carouselItemNext = document.getElementById("carousel-item-next");
+const carouselItemAction = document.getElementById("carousel-item-action");
 const carouselCounter = document.getElementById("carousel-counter");
 const carouselThumbnails = document.getElementById("carousel-thumbnails");
 const carouselResolutionStatus = document.getElementById("carousel-resolution-status");
@@ -27,6 +31,66 @@ document.addEventListener("keydown", (e) => {
 });
 carouselPrev.addEventListener("click", () => showCarouselImage(carouselIndex - 1));
 carouselNext.addEventListener("click", () => showCarouselImage(carouselIndex + 1));
+carouselItemPrev.addEventListener("click", () => navigateCarouselItem(-1));
+carouselItemNext.addEventListener("click", () => navigateCarouselItem(1));
+carouselItemAction.addEventListener("click", async () => {
+  const context = carouselContext;
+  const item = context?.items[context.index];
+  if (!item?.action || item.pending || item.action.disabled()) return;
+  item.pending = true;
+  updateCarouselItemControls();
+  try {
+    await item.action.run();
+  } catch (err) {
+    if (carouselContext === context && context.items[context.index] === item && !modalOverlay.hidden) {
+      carouselResolutionStatus.textContent = `⚠ ${err.message}`;
+    }
+  } finally {
+    item.pending = false;
+    if (carouselContext === context) updateCarouselItemControls();
+  }
+});
+
+// Keep the visible list order for the lifetime of this preview, even if an
+// action refreshes the underlying list. Feature callbacks own persistence.
+function openCardImageCarousel(card, container, actionForCard) {
+  const cards = Array.from(container.querySelectorAll(".result-card"))
+    .filter((entry) => entry.dataset.url && !entry.hidden && entry.style.display !== "none");
+  const context = {
+    index: cards.indexOf(card),
+    items: cards.map((entry) => ({
+      topicUrl: entry.dataset.url,
+      title: entry.dataset.title || entry.querySelector(".result-title")?.textContent || "Images",
+      action: actionForCard?.(entry),
+    })),
+  };
+  if (context.index < 0) return;
+  const item = context.items[context.index];
+  return openImageCarousel(item.topicUrl, item.title, context);
+}
+
+function updateCarouselItemControls() {
+  const item = carouselContext?.items[carouselContext.index];
+  carouselItemPrev.hidden = !carouselContext;
+  carouselItemNext.hidden = !carouselContext;
+  carouselItemPrev.disabled = !carouselContext || carouselContext.index === 0;
+  carouselItemNext.disabled = !carouselContext || carouselContext.index >= carouselContext.items.length - 1;
+  carouselItemAction.hidden = !item?.action;
+  carouselItemAction.disabled = !item?.action || item.pending || item.action.disabled();
+  carouselItemAction.textContent = item?.action?.label() || "";
+  carouselItemAction.title = item?.action?.title() || "";
+  carouselItemAction.setAttribute("aria-label", carouselItemAction.title);
+}
+
+function navigateCarouselItem(direction) {
+  if (!carouselContext) return;
+  const index = carouselContext.index + direction;
+  if (index < 0 || index >= carouselContext.items.length) return;
+  carouselContext.index = index;
+  const item = carouselContext.items[index];
+  return openImageCarousel(item.topicUrl, item.title, carouselContext);
+}
+
 carouselImg.addEventListener("click", () => {
   if (carouselImages[carouselIndex]?.resolvedUrl) {
     window.open(carouselImages[carouselIndex].resolvedUrl, "_blank");
@@ -37,14 +101,19 @@ function closeCarousel() {
   carouselRequestController?.abort();
   carouselRequestController = null;
   modalOverlay.hidden = true;
+  carouselContext = null;
   carouselImages = [];
   carouselIndex = 0;
 }
 
-async function openImageCarousel(topicUrl, title) {
+async function openImageCarousel(topicUrl, title, context = null) {
   carouselRequestController?.abort();
   const requestController = new AbortController();
   carouselRequestController = requestController;
+  carouselContext = context;
+  carouselImages = [];
+  carouselIndex = 0;
+  updateCarouselItemControls();
 
   modalOverlay.hidden = false;
   modalTitle.textContent = `📷 ${title}`;
@@ -59,6 +128,7 @@ async function openImageCarousel(topicUrl, title) {
   carouselNext.disabled = true;
 
   function processLines(text) {
+    if (requestController.signal.aborted) return true;
     for (const line of text.split("\n")) {
       if (!line.startsWith("data: ")) continue;
       const data = JSON.parse(line.slice(6));
@@ -101,6 +171,9 @@ async function openImageCarousel(topicUrl, title) {
       signal: requestController.signal,
     });
 
+    if (requestController.signal.aborted) return;
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
     // Stream SSE events from the response
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -108,6 +181,7 @@ async function openImageCarousel(topicUrl, title) {
 
     while (true) {
       const { done, value } = await reader.read();
+      if (requestController.signal.aborted) return;
       if (done) {
         // Process any remaining data left in the buffer
         if (buffer.trim()) processLines(buffer);
@@ -121,7 +195,7 @@ async function openImageCarousel(topicUrl, title) {
       if (processLines(lines.join("\n"))) return;
     }
   } catch (err) {
-    if (err.name !== "AbortError" && !modalOverlay.hidden) {
+    if (!requestController.signal.aborted && err.name !== "AbortError" && !modalOverlay.hidden) {
       carouselResolutionStatus.textContent = `⚠ ${err.message}`;
       carouselResolutionStatus.classList.remove("active");
       carouselLoading.hidden = true;

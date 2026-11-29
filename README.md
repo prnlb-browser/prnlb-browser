@@ -38,7 +38,7 @@
 - **🔀 Play random** — Play a random video from the filtered Downloaded list, including visible videos inside packs.
 - **Ratings** — Click the rating label in Results or Downloaded to set a value from 0 to 100; leave it blank to clear it. UI and MCP use the same saved rating.
 - **❤️ Favorites** — Save and organize your favorite topics and actresses for quick access
-- **📸 Screenshot Tool** — Capture and review topic previews without leaving the app
+- **📸 Screenshot Tool** — Capture and review topic previews, browse between items, and add Search items, hide Results, or play Downloaded items directly from the preview
 - **⏱️ Screen Time** — See active time spent in the app today and a local day-by-day summary for the last 14 days
 - **🧠 Deduplication** — Safe to re‑run: already‑scraped topics and previously scanned files are skipped automatically
 - **🖥️ Desktop App** — Native macOS / Windows / Linux builds available (powered by Electron)

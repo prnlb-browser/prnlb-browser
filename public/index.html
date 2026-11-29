@@ -713,14 +713,21 @@
       </div>
       <div class="modal-body">
         <div class="carousel-container">
-          <button id="carousel-prev" class="carousel-btn carousel-btn-prev">‹</button>
+          <div class="carousel-side-controls">
+            <button id="carousel-prev" class="carousel-btn carousel-btn-prev" title="Previous image" aria-label="Previous image">‹</button>
+            <button id="carousel-item-prev" class="carousel-btn" title="Previous item's screens" aria-label="Previous item's screens" hidden>≪</button>
+          </div>
           <div class="carousel-viewport">
             <img id="carousel-image" class="carousel-image" src="" alt="Loading..." />
             <div id="carousel-loading" class="carousel-loading">
               <span class="carousel-loading-icon" role="img" aria-label="Loading images">📷</span>
             </div>
           </div>
-          <button id="carousel-next" class="carousel-btn carousel-btn-next">›</button>
+          <div class="carousel-side-controls">
+            <button id="carousel-next" class="carousel-btn carousel-btn-next" title="Next image" aria-label="Next image">›</button>
+            <button id="carousel-item-next" class="carousel-btn" title="Next item's screens" aria-label="Next item's screens" hidden>≫</button>
+            <button id="carousel-item-action" class="carousel-btn" hidden></button>
+          </div>
         </div>
         <div class="carousel-thumbnails" id="carousel-thumbnails"></div>
       </div>
