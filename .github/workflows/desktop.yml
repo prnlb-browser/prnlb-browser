@@ -1,0 +1,81 @@
+name: Desktop release
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    if: github.ref == 'refs/heads/main' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version=$(node -p "require('./package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "$version" --json isDraft,targetCommitish > release.json; then
+            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' release.json
+          else
+            gh release create "$version" --draft --target "$GITHUB_SHA" --title "prnlb-browser $version" --generate-notes
+          fi
+
+  build:
+    needs: draft
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            platform: win
+            arch: x64
+            ext: exe
+          - runner: macos-15
+            platform: mac
+            arch: arm64
+            ext: dmg
+          - runner: macos-15-intel
+            platform: mac
+            arch: x64
+            ext: dmg
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.draft.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+      ARCH: ${{ matrix.arch }}
+      EXT: ${{ matrix.ext }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run install-browsers
+      - run: npm run dist:$PLATFORM -- --$ARCH --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Attach installer to draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file="release/prnlb-browser-$VERSION-$PLATFORM-$ARCH.$EXT"
+          mv "release/prnlb-browser-$VERSION-$PLATFORM.$EXT" "$file"
+          test "$(gh release view "$VERSION" --json isDraft --jq .isDraft)" = true
+          gh release upload "$VERSION" "$file" --clobber

@@ -4,6 +4,10 @@
 
 ---
 
+[Download the latest release](https://github.com/prnlb-browser/prnlb-browser/releases/latest) · Windows x64 (`.exe`) · macOS Apple Silicon (`arm64.dmg`) or Intel (`x64.dmg`)
+
+The installers include Chromium. They are unsigned, so Windows or macOS may display a security warning.
+
 ## 📸 At a Glance
 
 <p float="left">
@@ -55,6 +59,10 @@ npm run electron
 ```
 
 ---
+
+## Manual release builds
+
+Maintainers can open [Desktop release](https://github.com/prnlb-browser/prnlb-browser/actions/workflows/desktop.yml), choose **Run workflow** on `main`, and check the three installers in the draft under Releases. Publish the draft manually after testing. Use a new version in `package.json` and `package-lock.json` for each release. Pushes and tags never start this workflow.
 
 ## 🛠️ Build & Run
 
@@ -119,6 +127,18 @@ ETH  — 0x87c7CB3d62Bc70A19638A01064B2028fB89E37BF
 ```
 
 ---
+
+## Скачать приложение
+
+Откройте [последний релиз](https://github.com/prnlb-browser/prnlb-browser/releases/latest) и выберите файл для своей системы.
+
+- Windows x64 — `win-x64.exe`
+- macOS с чипом Apple — `mac-arm64.dmg`
+- macOS с процессором Intel — `mac-x64.dmg`
+
+Chromium уже включён. Установщики без подписи разработчика, поэтому система может вывести предупреждение.
+
+Для выпуска новой версии обновите номер в `package.json` и `package-lock.json`. В [Desktop release](https://github.com/prnlb-browser/prnlb-browser/actions/workflows/desktop.yml) нажмите **Run workflow** для ветки `main`. Проверьте три установщика в черновике Releases и опубликуйте его вручную. Пуши и теги сборку не запускают.
 
 ## 🇷🇺 Сборка и запуск Electron‑приложения
 
