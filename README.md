@@ -6,7 +6,7 @@
 
 [Download the latest release](https://github.com/prnlb-browser/prnlb-browser/releases/latest) · Windows x64 (`.exe`) · macOS Apple Silicon (`arm64.dmg`) or Intel (`x64.dmg`)
 
-The installers include Chromium. They are unsigned, so Windows or macOS may display a security warning.
+The installers include Chromium. Windows builds are unsigned. macOS builds use ad-hoc signing without Apple notarization. Your system may display a security warning.
 
 ## 📸 At a Glance
 
@@ -136,7 +136,7 @@ ETH  — 0x87c7CB3d62Bc70A19638A01064B2028fB89E37BF
 - macOS с чипом Apple — `mac-arm64.dmg`
 - macOS с процессором Intel — `mac-x64.dmg`
 
-Chromium уже включён. Установщики без подписи разработчика, поэтому система может вывести предупреждение.
+Chromium уже включён. Установщик Windows без подписи. Для macOS используется подпись ad-hoc без нотарификации Apple. Система может вывести предупреждение.
 
 Для выпуска новой версии обновите номер в `package.json` и `package-lock.json`. В [Desktop release](https://github.com/prnlb-browser/prnlb-browser/actions/workflows/desktop.yml) нажмите **Run workflow** для ветки `main`. Проверьте три установщика в черновике Releases и опубликуйте его вручную. Пуши и теги сборку не запускают.
 

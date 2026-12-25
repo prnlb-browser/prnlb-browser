@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.prepare.outputs.version }}
+      tag: ${{ steps.prepare.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,10 +26,16 @@ jobs:
           set -eu
           version=$(node -p "require('./package.json').version")
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if gh release view "$version" --json isDraft,targetCommitish > release.json; then
+          tag="$version"
+          # Stage rebuilds separately so a failed build leaves the public release intact.
+          if [[ "$(gh release view "$version" --json isDraft --jq .isDraft || true)" == false ]]; then
+            tag="$version-rebuild"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" --json isDraft,targetCommitish > release.json; then
             jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' release.json
           else
-            gh release create "$version" --draft --target "$GITHUB_SHA" --title "prnlb-browser $version" --generate-notes
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "prnlb-browser $version" --generate-notes
           fi
 
   build:
@@ -55,6 +62,7 @@ jobs:
       run:
         shell: bash
     env:
+      TAG: ${{ needs.draft.outputs.tag }}
       VERSION: ${{ needs.draft.outputs.version }}
       PLATFORM: ${{ matrix.platform }}
       ARCH: ${{ matrix.arch }}
@@ -68,7 +76,17 @@ jobs:
           node-version: 24
       - run: npm ci
       - run: npm run install-browsers
-      - run: npm run dist:$PLATFORM -- --$ARCH --publish never
+      - if: runner.os == 'Windows'
+        run: npm run dist:win -- --x64 --publish never
+      - if: runner.os == 'macOS'
+        name: Sign macOS app and verify the packaged copy
+        run: |
+          npm run build
+          npx --no-install electron-builder --mac dmg --"$ARCH" -c.mac.identity=- --publish never
+          mount=$(mktemp -d)
+          hdiutil attach "release/prnlb-browser-$VERSION-mac.dmg" -readonly -nobrowse -mountpoint "$mount"
+          trap 'hdiutil detach "$mount"' EXIT
+          codesign --verify --deep --strict --verbose=2 "$mount/prnlb-browser.app"
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - name: Attach installer to draft
@@ -77,5 +95,5 @@ jobs:
         run: |
           file="release/prnlb-browser-$VERSION-$PLATFORM-$ARCH.$EXT"
           mv "release/prnlb-browser-$VERSION-$PLATFORM.$EXT" "$file"
-          test "$(gh release view "$VERSION" --json isDraft --jq .isDraft)" = true
-          gh release upload "$VERSION" "$file" --clobber
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+          gh release upload "$TAG" "$file" --clobber
