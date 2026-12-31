@@ -38,7 +38,8 @@ test("screen preview navigates visible items, resets images, and runs Search/Res
       const hiddenSet = new Set();
       const filterHidden = { value: "exclude" };
       let reloads = 0;
-      async function loadResults() { reloads++; if (hiddenSet.has("first")) document.querySelector("#fixture .result-card")?.remove(); }
+      function removeLoadedResult(card) { card.remove(); }
+      async function loadResults() { reloads++; }
       async function toggleHidden(url) { if (hiddenSet.has(url)) hiddenSet.delete(url); else hiddenSet.add(url); return hiddenSet.has(url); }
       const lastSearchResults = ["first", "duplicate", "last"].map(topicUrl => ({ topicUrl, title: topicUrl }));
       const downloadedItems = [{ filePath: "/video.mp4" }, { filePath: "/pack", kind: "pack" }];
@@ -82,11 +83,11 @@ test("screen preview navigates visible items, resets images, and runs Search/Res
     await page.evaluate("openCardImageCarousel(fixture.firstElementChild, fixture, resultCarouselAction)");
     await page.locator("#carousel-item-action").click();
     await page.waitForFunction(() => document.getElementById("carousel-item-action")?.textContent === "👁");
-    assert.equal(await page.evaluate("reloads"), 1);
+    assert.equal(await page.evaluate("reloads"), 0);
     assert.equal(await page.locator("#image-modal").isVisible(), true);
     await page.locator("#carousel-item-action").click();
     await page.waitForFunction(() => document.getElementById("carousel-item-action")?.textContent === "🙈");
-    assert.equal(await page.evaluate("reloads"), 2);
+    assert.equal(await page.evaluate("reloads"), 1);
     await page.locator("#carousel-item-next").click();
     assert.equal(await page.locator("#modal-title").textContent(), "📷 last");
     await page.locator("#carousel-close").click();

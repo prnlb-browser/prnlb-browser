@@ -1,3 +1,4 @@
+import { actressNamesFor } from "../core/actress-matching.js";
 import type { TopicData } from "../core/types.js";
 import type { RouteHandler } from "../core/server/router.js";
 import { json, readJson, startSse } from "../core/server/http.js";
@@ -43,6 +44,23 @@ export const handleResultsRoutes: RouteHandler = async ({ req, res, url, method,
       by: sortByParam && validSortBy.has(sortByParam as NonNullable<TopicSort["by"]>) ? (sortByParam as TopicSort["by"]) : "createdAt",
       dir: url.searchParams.get("sortDir") === "asc" ? "asc" : "desc",
     };
+    if (url.searchParams.has("page") || url.searchParams.has("perPage")) {
+      const page = Number(url.searchParams.get("page") ?? 1);
+      const perPage = Number(url.searchParams.get("perPage") ?? 50);
+      const actress = url.searchParams.get("actress");
+      const hidden = url.searchParams.get("hidden") ?? "all";
+      if (!Number.isSafeInteger(page) || page < 1 || !Number.isInteger(perPage) || perPage < 1 || perPage > 200
+        || !["exclude", "all"].includes(hidden) || (actress && actress !== "fav" && !/^actress:\d+$/.test(actress))) {
+        json(res, { error: "Invalid page or filter" }, 400);
+        return true;
+      }
+      const actressNames = actress ? app.getActressStore().getAll()
+        .filter(item => actress === "fav" ? item.isFavorite : actress === `actress:${item.id}`)
+        .flatMap(actressNamesFor) : undefined;
+      json(res, store.getPage({ page, perPage, query, forum, sort, actressNames,
+        excludeHidden: hidden === "exclude", tags: url.searchParams.getAll("tag").concat(tagsFilter ?? []) }));
+      return true;
+    }
     const results = query && forum
       ? store.searchByForum(query, forum, sort)
       : forum

@@ -3,12 +3,8 @@ let config = null;
 let isRunning = false;
 
 // --- Hidden topics (persisted in DB via API) ---
-let hiddenSet = new Set();
-
-async function loadHiddenSet(results) {
-  // Build hidden set from the results themselves (hidden field comes from DB)
-  hiddenSet = new Set(results.filter((t) => t.hidden).map((t) => t.topicUrl));
-}
+// Keep toggled items available to an open preview even after they leave the page.
+const hiddenSet = new Set();
 
 async function toggleHidden(topicUrl) {
   try {
@@ -134,7 +130,7 @@ captchaCodeInput.addEventListener("keydown", (e) => {
 const tabScrollPositions = new Map();
 // Shared by tab-button clicks and any code that needs to jump to a tab
 // programmatically (e.g. the actress card's quick-action buttons).
-function switchToTab(tabName) {
+function switchToTab(tabName, { resume = false } = {}) {
   const tabBtn = document.querySelector(`.tab[data-tab="${tabName}"]`);
   const tabContent = document.getElementById(`tab-${tabName}`);
   if (!tabBtn || !tabContent) return;
@@ -146,7 +142,14 @@ function switchToTab(tabName) {
   tabContent.classList.add("active");
   tabContent.scrollTop = tabScrollPositions.get(tabContent.id) || 0;
   if (tabName === "config") { refreshUsageStats(); loadConfigTags(); }
-  if (tabName === "results") { loadForums(); loadAllResultsKnownTags(); loadResults(); }
+  if (tabName === "results") {
+    // A normal tab return can reuse the scrolled list. Actress shortcuts start a new query.
+    if (!resume || !tabContent.scrollTop) {
+      loadForums();
+      loadAllResultsKnownTags();
+      loadResults();
+    }
+  }
   if (tabName === "downloaded") { loadAllKnownTags(); }
   if (tabName === "actress") { loadActresses(); }
   if (tabName === "search") {
@@ -155,5 +158,5 @@ function switchToTab(tabName) {
 }
 
 tabs.forEach((tab) => {
-  tab.addEventListener("click", () => switchToTab(tab.dataset.tab));
+  tab.addEventListener("click", () => switchToTab(tab.dataset.tab, { resume: true }));
 });

@@ -192,3 +192,42 @@ describe("results tag routes", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });
+
+it("filters before paging, sorts globally and clamps a depleted last page", async () => {
+  const topics = new TopicStore(":memory:");
+  const app = {
+    getTopicStore: () => topics,
+    getActressStore: () => ({ getAll: () => [{ id: 7, name: "Jane", otherNames: ["Alias"], isFavorite: true }] }),
+  };
+  const read = async (params: string, status = 200) => {
+    const { ctx, captured } = makeCtx("GET", "/api/results?" + params, undefined, app);
+    await handleResultsRoutes(ctx);
+    assert.equal(captured.status, status);
+    return JSON.parse(captured.body!);
+  };
+  try {
+    const base = {
+      title: "Clip", starring: "Alias 10", sourceForum: "A", hidden: 0, tags: [{ name: "One" }, { name: "Two" }],
+      postImage: null, productionDate: null, duration: null, size: "900 MB", torrentUrl: null,
+    };
+    const variants = [{}, { starring: "Alias 2", size: "1 GB" }, { hidden: 1 }, { starring: "(Alias)" },
+      { sourceForum: "B" }, { title: "Other" }, { tags: [{ name: "One" }] }];
+    variants.forEach((fields, i) => topics.insert({ ...base, ...fields, topicUrl: String(i) }));
+    const filters = "perPage=1&q=clip&forum=A&hidden=exclude&tag=one&tag=TWO&actress=fav";
+    const first = await read(filters + "&sortBy=size");
+    assert.equal(first.total, 2);
+    assert.equal(first.items.length, 1);
+    assert.equal(first.items[0].topicUrl, "1");
+    assert.equal((await read(filters + "&sortBy=size&page=2")).items[0].topicUrl, "0");
+    assert.equal((await read(filters.replace("fav", "actress:7") + "&sortBy=starring&sortDir=asc")).items[0].topicUrl, "1");
+    assert.equal((await read(filters.replace("exclude", "all"))).total, 3);
+    assert.equal((await read("page=1&sortBy=size")).items[0].topicUrl, "1");
+    topics.setHidden("0", true);
+    assert.equal((await read(filters + "&page=2")).currentPage, 1);
+    assert.equal((await read("page=1&actress=actress:99")).total, 0);
+    await read("page=0", 400);
+    await read("perPage=201", 400);
+  } finally {
+    topics.close();
+  }
+});

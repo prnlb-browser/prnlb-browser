@@ -1,3 +1,4 @@
+import { castHaystack, matchesActressText } from "../core/actress-matching.js";
 import Database from "better-sqlite3";
 import * as path from "node:path";
 import type { TopicData } from "../core/types.js";
@@ -23,7 +24,8 @@ const CREATE_TABLE = `
 `;
 
 const CREATE_INDEX = `
-  CREATE INDEX IF NOT EXISTS idx_topics_title ON topics(title)
+  CREATE INDEX IF NOT EXISTS idx_topics_title ON topics(title);
+  CREATE INDEX IF NOT EXISTS idx_topics_visible_date ON topics(hidden, createdAt DESC);
 `;
 
 type TopicRow = Omit<TopicData, "tags"> & { tags: string | null };
@@ -35,6 +37,17 @@ function decodeRow(row: TopicRow): TopicData {
 export interface TopicSort {
   by?: "createdAt" | "aiRating" | "size" | "starring";
   dir?: "asc" | "desc";
+}
+
+interface TopicPageQuery {
+  page: number;
+  perPage: number;
+  query: string | null;
+  forum: string | null;
+  excludeHidden: boolean;
+  tags: string[];
+  actressNames?: string[];
+  sort: TopicSort;
 }
 
 const SORT_FIELDS = new Set<NonNullable<TopicSort["by"]>>(["createdAt", "aiRating", "size", "starring"]);
@@ -51,11 +64,9 @@ function sizeToBytes(size: string | null | undefined): number | null {
   return value * (multipliers[match[2]!.toUpperCase()] ?? 1);
 }
 
-// Sorting happens in JS rather than SQL — "size" needs byte-parsing (see
-// above), so all fields are sorted here for one consistent code path.
-// Nulls/empty values sort last regardless of direction, same convention as
-// the Downloaded tab's sort comparator.
-function sortTopics(rows: TopicData[], sort?: TopicSort): TopicData[] {
+// Use the same comparator for full lists and narrow page projections.
+function sortTopics<T extends Partial<TopicRow> | TopicData>(rows: T[], sort?: TopicSort): T[] {
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
   const by = sort?.by && SORT_FIELDS.has(sort.by) ? sort.by : "createdAt";
   const dir = sort?.dir === "asc" ? 1 : -1;
   return [...rows].sort((a, b) => {
@@ -67,7 +78,7 @@ function sortTopics(rows: TopicData[], sort?: TopicSort): TopicData[] {
     if (aNull) return 1;
     if (bNull) return -1;
     if (typeof av === "number" && typeof bv === "number") return (av - bv) * dir;
-    return String(av).localeCompare(String(bv), undefined, { numeric: true, sensitivity: "base" }) * dir;
+    return collator.compare(String(av), String(bv)) * dir;
   });
 }
 
@@ -78,6 +89,7 @@ export class TopicStore {
     this.db = new Database(dbPath);
     this.db.pragma("journal_mode = WAL");
     this.db.exec(CREATE_TABLE);
+    this.db.function("size_bytes", { deterministic: true }, sizeToBytes);
     this.db.exec(CREATE_INDEX);
 
     // Idempotent column addition for older schemas (pre-tags).
@@ -186,6 +198,65 @@ export class TopicStore {
   getTitleCastCounts(): { title: string | null; starring: string | null; count: number }[] {
     return this.db.prepare("SELECT title, starring, COUNT(*) AS count FROM topics WHERE hidden = 0 GROUP BY title, starring")
       .all() as { title: string | null; starring: string | null; count: number }[];
+  }
+
+  getPage(options: TopicPageQuery) {
+    const { query, forum, excludeHidden, tags, actressNames, sort, perPage } = options;
+    const conditions: string[] = [];
+    const args: string[] = [];
+    if (excludeHidden) conditions.push("hidden = 0");
+    if (query) {
+      conditions.push("title LIKE ?");
+      args.push(`%${query}%`);
+    }
+    if (forum) {
+      conditions.push("sourceForum = ?");
+      args.push(forum);
+    }
+    const where = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
+    const by = sort.by && SORT_FIELDS.has(sort.by) ? sort.by : "createdAt";
+    const dir = sort.dir === "asc" ? "ASC" : "DESC";
+    const pagination = (total: number) => {
+      const totalPages = Math.ceil(total / perPage);
+      const currentPage = Math.min(options.page, Math.max(1, totalPages));
+      return { total, totalPages, currentPage, perPage };
+    };
+
+    return this.db.transaction(() => {
+      // The common path needs no JS matching or natural text comparison.
+      if (!tags.length && !actressNames && by !== "starring") {
+        const { total } = this.db.prepare(`SELECT count(*) AS total FROM topics ${where}`).get(...args) as { total: number };
+        const page = pagination(total);
+        const field = by === "size" ? "size_bytes(size)" : by;
+        const rows = this.db.prepare(`SELECT * FROM topics ${where}
+          ORDER BY ${field} ${dir} NULLS LAST, rowid ASC LIMIT ? OFFSET ?`)
+          .all(...args, perPage, (page.currentPage - 1) * perPage) as TopicRow[];
+        return { ...page, items: rows.map(decodeRow) };
+      }
+
+      // Read only matching/sorting columns for JS predicates and locale-aware Cast order.
+      // Fetch full records only for the selected page.
+      const columns = new Set(["rowid", by]);
+      if (tags.length) columns.add("tags");
+      if (actressNames) {
+        columns.add("title");
+        columns.add("starring");
+      }
+      const required = tags.map(tag => tag.toLowerCase());
+      const candidates = this.db.prepare(`SELECT ${[...columns].join(", ")} FROM topics ${where} ORDER BY rowid`)
+        .all(...args) as (Partial<TopicRow> & { rowid: number })[];
+      const matches = candidates.filter(row => {
+        if (actressNames && !matchesActressText(castHaystack(row), actressNames)) return false;
+        if (!required.length) return true;
+        const names = decodeTags(row.tags).map(tag => tag.name.toLowerCase());
+        return required.every(tag => names.includes(tag));
+      });
+      const page = pagination(matches.length);
+      const start = (page.currentPage - 1) * perPage;
+      const selected = sortTopics(matches, sort).slice(start, start + perPage);
+      const lookup = this.db.prepare("SELECT * FROM topics WHERE rowid = ?");
+      return { ...page, items: selected.map(row => decodeRow(lookup.get(row.rowid) as TopicRow)) };
+    })();
   }
 
   getAll(sort?: TopicSort): TopicData[] {

@@ -36,6 +36,8 @@
 - Persist Actress sorting in `actressSort` (Name by default; favourites first; Downloaded or Results count descending). Sort within each group in grouped view, with names breaking ties. Reorder existing cards when asynchronous counts arrive. Results/Downloaded actress dropdowns follow `actressGrouped`, using named option groups when enabled and alphabetical flat options otherwise; preserve selection when rebuilding.
 - Render Actress cards before requesting counts, update only count labels when responses arrive, and debounce refreshes during bursts of data changes. Reject stale responses after invalidation; show pending/unavailable states instead of a misleading zero.
 
+Results requests with page or perPage use the Results store to filter and sort before paging. Keep unpaged responses as arrays for existing callers. Results loads pages on scroll in `src/results/client.js`. Search owns its numbered page controls.
+
 ## Renderer Conventions
 
 - Treat each feature's `client.js` as the source for that tab's renderer behavior.

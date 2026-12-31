@@ -102,43 +102,89 @@ function showResultsForActress(id) {
 }
 
 let resultsLoadRequest = 0;
-async function loadResults() {
+const resultsPerPage = 50;
+const resultsMore = document.getElementById("results-more");
+const resultsTab = document.getElementById("tab-results");
+const loadedResultUrls = new Set();
+let resultsTotal = 0;
+let resultsNextPage = 1;
+let resultsLoading = false;
+let resultsQuery = "";
+const resultsObserver = new IntersectionObserver(entries => {
+  if (entries.some(entry => entry.isIntersecting)) loadResults(true);
+}, { root: resultsTab, rootMargin: "0px 0px 600px" });
+
+function observeMoreResults() {
+  resultsObserver.disconnect();
+  resultsMore.textContent = "";
+  if (resultsNextPage && loadedResultUrls.size < resultsTotal) {
+    resultsMore.textContent = t("Loading...");
+    resultsObserver.observe(resultsMore);
+  }
+}
+
+function removeLoadedResult(card) {
+  if ((resultsLoading && !resultsNextPage) || !card.isConnected || !loadedResultUrls.delete(card.dataset.url)) return loadResults();
+  card.remove();
+  resultsTotal--;
+  // Resume at the partial page and skip cards that are already visible.
+  resultsNextPage = Math.floor(loadedResultUrls.size / resultsPerPage) + 1;
+  resultCount.textContent = resultCount.textContent.replace(/^\d+/, String(resultsTotal));
+  if (!resultsTotal) resultsContainer.innerHTML = `<div class="empty-state">${esc(t("No topics found."))}</div>`;
+  // Invalidate a pending append whose offsets predate the removal.
+  resultsLoadRequest++;
+  resultsLoading = false;
+  observeMoreResults();
+}
+
+async function loadResults(append = false) {
+  // DOM listeners pass an Event when starting a fresh query.
+  append = append === true;
+  if (append && (!resultsNextPage || resultsLoading || loadedResultUrls.size >= resultsTotal)) return;
   const request = ++resultsLoadRequest;
+  resultsLoading = true;
+  resultsObserver.disconnect();
   try {
-    const q = searchInput.value.trim();
+    const q = append ? new URLSearchParams(resultsQuery).get("q") : searchInput.value.trim();
     const forum = filterForum.value;
     const activeTagFilters = resultsTagFilter.getActiveFilters();
     const params = new URLSearchParams();
     if (q) params.set("q", q);
     if (forum) params.set("forum", forum);
-    if (activeTagFilters.length) params.set("tags", activeTagFilters.join(","));
+    for (const tag of activeTagFilters) params.append("tag", tag);
+    const actressMode = filterActress.value;
+    if (actressMode) params.set("actress", actressMode);
+    params.set("hidden", filterHidden.value);
     if (resultsSortBy) params.set("sortBy", resultsSortBy.value);
     if (resultsSortDir) params.set("sortDir", resultsSortDir.value);
-    const qs = params.toString();
-    const url = qs ? `/api/results?${qs}` : "/api/results";
-    const res = await fetch(url);
-    if (request !== resultsLoadRequest) return;
-    if (!res.ok) {
-      resultsContainer.innerHTML = `<div class="empty-state">${esc(t("No results yet. Run a crawl first."))}</div>`;
-      resultCount.textContent = "";
-      return;
+    if (append) {
+      if (params.toString() !== resultsQuery) return loadResults();
+    } else {
+      resultsNextPage = 0;
+      resultsQuery = params.toString();
+      resultsMore.textContent = "";
+      resultsTab.scrollTop = 0;
     }
+    const page = append ? resultsNextPage : 1;
+    params.set("page", page);
+    params.set("perPage", resultsPerPage);
+    const res = await fetch(`/api/results?${params}`);
+    if (!res.ok) throw new Error(res.statusText || String(res.status));
     const data = await res.json();
     if (request !== resultsLoadRequest) return;
-    await loadHiddenSet(data);
-    if (request !== resultsLoadRequest) return;
-    const filterMode = filterHidden.value; // "exclude" or "all"
-    const actressMode = filterActress.value; // "", "fav", or "actress:<id>"
-
-    let filtered = data;
-    if (filterMode === "exclude") {
-      filtered = filtered.filter((t) => !hiddenSet.has(t.topicUrl));
+    if (!append) {
+      loadedResultUrls.clear();
+      resultsContainer.replaceChildren();
     }
-    if (actressMode) {
-      filtered = filtered.filter((t) => matchesActressFilter(t, actressMode));
+    resultsTotal = data.total;
+    resultsNextPage = data.currentPage < data.totalPages ? data.currentPage + 1 : 0;
+    const filtered = data.items.filter(topic => !loadedResultUrls.has(topic.topicUrl));
+    for (const topic of filtered) {
+      if (topic.hidden) hiddenSet.add(topic.topicUrl);
+      else hiddenSet.delete(topic.topicUrl);
     }
 
-    resultCount.textContent = `${filtered.length} ${t("topics")}` + (q ? ` (${t("search")}: "${q}")` : ` ${t("in DB")}`);
+    resultCount.textContent = `${data.total} ${t("topics")}` + (q ? ` (${t("search")}: "${q}")` : ` ${t("in DB")}`);
     if (forum) resultCount.textContent += ` — ${forum}`;
     if (actressMode === "fav") {
       resultCount.textContent += ` — ${t("★ fav actresses")}`;
@@ -147,11 +193,11 @@ async function loadResults() {
       if (actress) resultCount.textContent += ` — 🎭 ${actress.name}`;
     }
     if (activeTagFilters.length) resultCount.textContent += ` — 🏷️ ${activeTagFilters.join(", ")}`;
-    if (filtered.length === 0) {
+    if (!resultsTotal) {
       resultsContainer.innerHTML = `<div class="empty-state">${esc(t("No topics found."))}</div>`;
       return;
     }
-    resultsContainer.innerHTML = filtered
+    const html = filtered
       .map(
         (topic) => {
           const isHidden = hiddenSet.has(topic.topicUrl);
@@ -197,8 +243,25 @@ async function loadResults() {
         },
       )
       .join("");
+    resultsContainer.insertAdjacentHTML("beforeend", html);
+    for (const topic of filtered) loadedResultUrls.add(topic.topicUrl);
+    observeMoreResults();
   } catch (err) {
-    resultsContainer.innerHTML = `<div class="empty-state">${esc(t("Error: {message}", { message: err.message }))}</div>`;
+    if (request !== resultsLoadRequest) return;
+    const error = t("Error: {message}", { message: err.message });
+    if (append) {
+      resultsMore.textContent = error + " ";
+      const retry = document.createElement("button");
+      retry.className = "btn btn-small";
+      retry.textContent = t("🔄 Refresh");
+      retry.onclick = () => loadResults(true);
+      resultsMore.append(retry);
+    } else {
+      resultCount.textContent = "";
+      resultsContainer.innerHTML = `<div class="empty-state">${esc(error)}</div>`;
+    }
+  } finally {
+    if (request === resultsLoadRequest) resultsLoading = false;
   }
 }
 
@@ -218,9 +281,10 @@ async function toggleResultCardHidden(card) {
   const nowHidden = await toggleHidden(topicUrl);
   if (btn) btn.textContent = nowHidden ? t("👁 Show") : t("🙈 Hide");
 
-  // Refresh both hide and show: the preview can restore a card removed from the list.
+  // The preview can restore a detached card.
   if (filterHidden.value === "exclude") {
-    await loadResults();
+    if (nowHidden) await removeLoadedResult(card);
+    else if (!card.isConnected) await loadResults();
   }
 }
 
@@ -586,20 +650,8 @@ async function deleteTopicFromDb(topicUrl, card) {
     });
     const data = await res.json();
     if (data.deleted) {
-      // Animate removal
-      card.style.transition = "opacity 0.3s, transform 0.3s";
-      card.style.opacity = "0";
-      card.style.transform = "translateX(-20px)";
-      setTimeout(() => card.remove(), 300);
-      // Update count
-      const countEl = document.getElementById("results-count");
-      if (countEl) {
-        const match = countEl.textContent.match(/^(\d+)/);
-        if (match) {
-          const newCount = parseInt(match[1], 10) - 1;
-          countEl.textContent = countEl.textContent.replace(/^\d+/, String(newCount));
-        }
-      }
+      hiddenSet.delete(topicUrl);
+      await removeLoadedResult(card);
     } else {
       alert(t("Topic not found in database."));
     }

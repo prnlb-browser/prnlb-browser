@@ -33,7 +33,7 @@ The installers include Chromium. Windows builds are unsigned. macOS builds use a
 
 - **🔍 Smart Crawler** — Automatically browse forums, collect topics, and extract rich metadata (title, cast, duration, file size, torrent links, and more)
 - **🔎 Tracker Search** — Search pornolab.net's live tracker directly (scoped by category), then add any result straight into your local database
-- **📂 Results Browser** — Full‑text search, filter by forum or actress, hide topics you're not interested in, and tag topics (e.g. "to download") to keep your local database organized
+- **📂 Results Browser** — Scroll to load more topics in batches of 50. Switching tabs keeps your place. Search titles, combine forum, actress, favourite, tag and visibility filters, and sort all matches by date, rating, file size or cast.
 - **🗑 Downloaded deletion** — Config → Downloaded file deletion chooses Trash / Recycle Bin (default, including existing configurations) or permanent deletion. Applies to files, pack folders, and pack members. Trash uses the desktop app; failures preserve files and database records without falling back to permanent deletion. Record-only deletion keeps files on disk.
 - **📥 Downloaded Library** — Point at a local folder of downloaded videos; each file is auto‑matched against pornolab search results to pull in title, cast, duration, size, and cover art, with search/sort and tagging to keep the library organized
 - **📦 Packs** — Add a video folder as one library item with a searchable playlist, per-file previews, playback, tags, and filters; match screenshots from topic HTML or local OCR
